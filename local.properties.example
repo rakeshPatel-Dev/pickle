@@ -1,0 +1,8 @@
+## Copy to local.properties and fill in your values.
+## local.properties is gitignored and must NOT be committed.
+
+sdk.dir=/path/to/Android/Sdk
+
+# Supabase (Project Settings -> API)
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_ANON_KEY=your_supabase_anon_key
