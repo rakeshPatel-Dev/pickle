@@ -6,7 +6,7 @@ import com.google.firebase.messaging.RemoteMessage
 class PickleFirebaseService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
-        val title = data["title"] ?: message.notification?.title ?: "Pickle 🥒"
+        val title = data["title"] ?: message.notification?.title ?: "Pickle"
         val body = data["body"] ?: message.notification?.body ?: return
         val conversationId = data["conversation_id"] ?: return
         val id = data["id"] ?: (title + body).hashCode().toString()

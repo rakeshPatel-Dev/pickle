@@ -29,6 +29,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,8 +71,10 @@ import com.pickle.app.data.InvitationResponse
 import com.pickle.app.data.MealInvitation
 import com.pickle.app.data.Message
 import com.pickle.app.data.Profile
-import com.pickle.app.notifications.PickleRealtimeService
 import com.pickle.app.ui.components.PickleAvatar
+import com.pickle.app.ui.components.mealIcon
+import com.pickle.app.ui.components.responseIcon
+import com.pickle.app.ui.components.responseText
 import com.pickle.app.ui.theme.PickleCoral
 import com.pickle.app.ui.theme.PickleGreen
 import com.pickle.app.ui.theme.PickleInk
@@ -180,7 +186,7 @@ fun ChatScreen(
                     .padding(padding),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Loading plans… 🥒", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Loading plans…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             LazyColumn(
@@ -261,7 +267,7 @@ private fun ChatHeader(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
-            PickleAvatar(name = title, size = 38.dp, emoji = if (isGroup) "👥" else null)
+            PickleAvatar(name = title, size = 38.dp, icon = if (isGroup) Icons.Filled.Groups else null)
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -280,7 +286,11 @@ private fun ChatHeader(
             }
             if (isGroup) {
                 IconButton(onClick = onInfo) {
-                    Text("👥", fontSize = 22.sp)
+                    Icon(
+                        Icons.Filled.Groups,
+                        contentDescription = "Group info",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }
@@ -348,7 +358,6 @@ private fun MealCard(
 ) {
     val expiresAt = parseTimestamp(invitation.expiresAt)
     val expired = expiresAt <= now
-    val emoji = PickleRealtimeService.mealEmoji(invitation.mealType)
     val meal = invitation.mealType.replaceFirstChar { it.uppercase() }
     val gradient = when (invitation.mealType) {
         "breakfast" -> listOf(Color(0xFFF2A900), PickleSun)
@@ -366,7 +375,12 @@ private fun MealCard(
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(emoji, fontSize = 34.sp)
+                Icon(
+                    imageVector = mealIcon(invitation.mealType),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(34.dp)
+                )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -384,20 +398,16 @@ private fun MealCard(
             }
             Spacer(Modifier.height(12.dp))
 
-            val options = listOf(
-                "going" to "Going 🙌",
-                "maybe" to "Maybe 🤔",
-                "not_going" to "Not going 🙅",
-                "wait_for_me" to "Wait for me 🏃"
-            )
+            val options = listOf("going", "maybe", "not_going", "wait_for_me")
             options.chunked(2).forEach { rowOptions ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    rowOptions.forEach { (key, label) ->
+                    rowOptions.forEach { key ->
                         val selected = myResponse == key
-                        Box(
+                        val tint = if (selected) PickleInk else Color.White
+                        Row(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(14.dp))
@@ -406,13 +416,21 @@ private fun MealCard(
                                 )
                                 .clickable(enabled = !expired && myId != null) { onRespond(key) }
                                 .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Icon(
+                                imageVector = responseIcon(key),
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
                             Text(
-                                text = label,
-                                color = if (selected) PickleInk else Color.White,
+                                text = responseText(key, short = true),
+                                color = tint,
                                 fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
-                                fontSize = 13.sp
+                                fontSize = 12.sp
                             )
                         }
                     }
@@ -422,46 +440,50 @@ private fun MealCard(
 
             if (responses.isNotEmpty()) {
                 val grouped = responses.groupBy { it.response }
-                options.forEach { (key, _) ->
+                options.forEach { key ->
                     val people = grouped[key].orEmpty().mapNotNull { r ->
                         val n = profiles[r.userId]?.displayName?.substringBefore(" ") ?: "?"
                         if (r.userId == myId) "You" else n
                     }
                     if (people.isNotEmpty()) {
-                        Text(
-                            text = "${responseEmoji(key)} ${responseWord(key)} (${people.size}): ${people.joinToString(", ")}",
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = responseIcon(key),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "${responseText(key)} (${people.size}): ${people.joinToString(", ")}",
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
             if (expired) {
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "⏰ This invite expired — start a new one!",
-                    color = Color.White.copy(alpha = 0.9f),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.Cancel,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "This invite expired — start a new one!",
+                        color = Color.White.copy(alpha = 0.9f),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }
-}
-
-private fun responseEmoji(key: String) = when (key) {
-    "going" -> "🙌"
-    "maybe" -> "🤔"
-    "not_going" -> "🙅"
-    else -> "🏃"
-}
-
-private fun responseWord(key: String) = when (key) {
-    "going" -> "Going"
-    "maybe" -> "Maybe"
-    "not_going" -> "Not going"
-    else -> "Wait for me"
 }
 
 @Composable
@@ -487,9 +509,9 @@ private fun ChatInputBar(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                MealChip("🍳 Breakfast", enabled = !sendingInvite) { onInvite("breakfast") }
-                MealChip("🍛 Lunch", enabled = !sendingInvite) { onInvite("lunch") }
-                MealChip("🍽 Dinner", enabled = !sendingInvite) { onInvite("dinner") }
+                MealChip("Breakfast", mealIcon("breakfast"), enabled = !sendingInvite) { onInvite("breakfast") }
+                MealChip("Lunch", mealIcon("lunch"), enabled = !sendingInvite) { onInvite("lunch") }
+                MealChip("Dinner", mealIcon("dinner"), enabled = !sendingInvite) { onInvite("dinner") }
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -522,19 +544,30 @@ private fun ChatInputBar(
 }
 
 @Composable
-private fun MealChip(label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun MealChip(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
         modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(enabled = enabled) { onClick() }
     ) {
-        Text(
-            text = label,
+        Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold
-        )
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 
@@ -555,7 +588,18 @@ private fun GroupInfoDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(28.dp),
-        title = { Text("Crew details 👥", fontWeight = FontWeight.Black) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.Groups,
+                    contentDescription = null,
+                    tint = PickleGreen,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Crew details", fontWeight = FontWeight.Black)
+            }
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -628,7 +672,14 @@ private fun GroupInfoDialog(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("Leave group 🚪", color = PickleCoral, fontWeight = FontWeight.Bold)
+                    Icon(
+                        Icons.Filled.Logout,
+                        contentDescription = null,
+                        tint = PickleCoral,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Leave group", color = PickleCoral, fontWeight = FontWeight.Bold)
                 }
             }
         },

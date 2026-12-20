@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -38,10 +39,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.pickle.app.R
 import com.pickle.app.ui.theme.PickleGreen
 import com.pickle.app.ui.theme.PickleGreenDark
 import com.pickle.app.ui.theme.PickleGreenLight
@@ -77,7 +80,11 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
                     .background(Color.White),
                 contentAlignment = Alignment.Center
             ) {
-                Text(text = "🥒", fontSize = 54.sp)
+                Image(
+                    painter = painterResource(R.mipmap.ic_launcher),
+                    contentDescription = "Pickle logo",
+                    modifier = Modifier.size(72.dp)
+                )
             }
             Spacer(Modifier.height(14.dp))
             Text(
@@ -115,7 +122,7 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
                             onClick = { if (state.isRegister) viewModel.toggleMode() }
                         )
                         ModeTab(
-                            text = "Join 🎉",
+                            text = "Join",
                             selected = state.isRegister,
                             modifier = Modifier.weight(1f),
                             onClick = { if (!state.isRegister) viewModel.toggleMode() }
@@ -199,7 +206,7 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
                             )
                         } else {
                             Text(
-                                text = if (state.isRegister) "Join the crew 🥒" else "Let's eat 🍽",
+                                text = if (state.isRegister) "Join the crew" else "Let's eat",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
                             )

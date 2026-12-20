@@ -18,7 +18,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -98,12 +103,12 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Hey ${state.profile?.displayName?.substringBefore(" ") ?: "there"} 👋",
+                            text = "Hey ${state.profile?.displayName?.substringBefore(" ") ?: "there"}",
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "Who's hungry? 🥒",
+                            text = "Who's hungry?",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -155,7 +160,9 @@ fun HomeScreen(
                                     shape = RoundedCornerShape(14.dp),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.5f))
                                 ) {
-                                    Text("＋ Group", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Group", color = Color.White, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Spacer(Modifier.height(12.dp))
@@ -205,7 +212,7 @@ fun HomeScreen(
                                 .padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("🍽", fontSize = 44.sp)
+                            Icon(Icons.Filled.Restaurant, contentDescription = null, tint = PickleGreen, modifier = Modifier.size(44.dp))
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = "No plans yet!",
@@ -281,7 +288,7 @@ private fun ConversationCard(summary: ConversationSummary, onClick: () -> Unit) 
             PickleAvatar(
                 name = summary.title,
                 size = 52.dp,
-                emoji = if (summary.isGroup) "👥" else null
+                icon = if (summary.isGroup) Icons.Filled.Groups else null
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -318,11 +325,20 @@ private fun ConversationCard(summary: ConversationSummary, onClick: () -> Unit) 
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
-                            Text(
-                                text = "${summary.memberCount} 👥",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Filled.Groups,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = "${summary.memberCount}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -343,7 +359,13 @@ private fun NewGroupDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(28.dp),
-        title = { Text("New crew 👥", fontWeight = FontWeight.Black) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Groups, contentDescription = null, tint = PickleGreen, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("New crew", fontWeight = FontWeight.Black)
+            }
+        },
         text = {
             Column {
                 OutlinedTextField(
@@ -394,7 +416,7 @@ private fun NewGroupDialog(
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PickleGreen)
             ) {
-                Text("Create 🎉", fontWeight = FontWeight.Bold)
+                Text("Create", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

@@ -6,7 +6,6 @@ import com.pickle.app.data.AuthRepository
 import com.pickle.app.data.ChatRepository
 import com.pickle.app.data.Conversation
 import com.pickle.app.data.Profile
-import com.pickle.app.notifications.PickleRealtimeService
 import com.pickle.app.util.parseTimestamp
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jan.supabase.SupabaseClient
@@ -78,8 +77,7 @@ class HomeViewModel @Inject constructor(
                     if (latestInvitation != null && invTs >= msgTs) {
                         val who = if (latestInvitation.senderId == myId) "You" else
                             profileMap[latestInvitation.senderId]?.displayName ?: "Someone"
-                        val emoji = PickleRealtimeService.mealEmoji(latestInvitation.mealType)
-                        preview = "$who asked for ${latestInvitation.mealType} $emoji"
+                        preview = "$who asked for ${latestInvitation.mealType}"
                         ts = invTs
                     } else if (latestMessage != null) {
                         preview = when {
@@ -90,7 +88,7 @@ class HomeViewModel @Inject constructor(
                         }
                         ts = msgTs
                     } else {
-                        preview = "Say hi 👋"
+                        preview = "Say hi"
                         ts = parseTimestamp(conv.createdAt)
                     }
 

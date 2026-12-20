@@ -51,7 +51,7 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { authRepository.updateDisplayName(myId, name) }
                 .onSuccess { p ->
-                    _state.update { it.copy(saving = false, profile = p, savedMessage = "Saved! ✨") }
+                    _state.update { it.copy(saving = false, profile = p, savedMessage = "Saved!") }
                 }
                 .onFailure { e ->
                     _state.update { it.copy(saving = false, error = e.message ?: "Could not save") }

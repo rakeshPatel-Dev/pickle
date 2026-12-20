@@ -98,7 +98,7 @@ object NotificationHelper {
         )
         return NotificationCompat.Builder(context, CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Pickle is listening 🥒")
+            .setContentTitle("Pickle is listening")
             .setContentText("Meal plans and messages will ping you here.")
             .setOngoing(true)
             .setContentIntent(pending)

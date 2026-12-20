@@ -96,12 +96,11 @@ class PickleRealtimeService : Service() {
                     return@collect
                 }
                 if (ActiveChat.isViewing(inv.conversationId)) return@collect
-                val emoji = mealEmoji(inv.mealType)
                 NotificationHelper.showInvitation(
                     this@PickleRealtimeService,
                     inv.id,
                     nameOf(inv.senderId),
-                    "is heading for ${inv.mealType} $emoji — tap to join!",
+                    "is heading for ${inv.mealType} — tap to join!",
                     inv.conversationId
                 )
             }
@@ -117,11 +116,10 @@ class PickleRealtimeService : Service() {
                 val (conversationId, mealType) = myInvitations[resp.invitationId] ?: return@collect
                 if (ActiveChat.isViewing(conversationId)) return@collect
                 val label = responseLabel(resp.response)
-                val emoji = mealEmoji(mealType)
                 NotificationHelper.showResponse(
                     this@PickleRealtimeService,
                     "${resp.invitationId}-${resp.userId}",
-                    "Your $mealType plan $emoji",
+                    "Your $mealType plan",
                     "${nameOf(resp.userId)} is $label",
                     conversationId
                 )
@@ -138,17 +136,11 @@ class PickleRealtimeService : Service() {
     }
 
     companion object {
-        fun mealEmoji(type: String): String = when (type) {
-            "breakfast" -> "🍳"
-            "lunch" -> "🍛"
-            else -> "🍽"
-        }
-
         fun responseLabel(response: String): String = when (response) {
-            "going" -> "going 🙌"
-            "maybe" -> "a maybe 🤔"
-            "not_going" -> "not going 🙅"
-            "wait_for_me" -> "coming soon 🏃"
+            "going" -> "going"
+            "maybe" -> "a maybe"
+            "not_going" -> "not going"
+            "wait_for_me" -> "coming soon"
             else -> response
         }
     }
