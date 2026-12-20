@@ -1,24 +1,29 @@
-# Pickle
+# Pickle 🥒
 
-Private Android messaging and meal-coordination app for a small group of friends.
+Private Android messaging + meal-coordination app for a small group of friends (max 5 users). Replaces the "let's go for dinner" WhatsApp clutter with one-tap meal invitations and real-time responses.
 
 - **Spec:** [docs/FEATURES.MD](docs/FEATURES.MD)
-- **Setup (Supabase + FCM):** [docs/SETUP.md](docs/SETUP.md)
+- **Setup:** [docs/SETUP.md](docs/SETUP.md)
+- **How it works:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ## Stack
 
-Kotlin · Jetpack Compose (Material 3) · MVVM · Hilt · Room · Supabase (Auth, Postgres, Realtime, Edge Functions, RLS) · Firebase Cloud Messaging
+Kotlin · Jetpack Compose (Material 3) · MVVM · Hilt · Navigation Compose · Ktor · Supabase (Postgres, Auth, Realtime, RLS) · FCM-ready
+
+## Features (v1)
+
+- Invitation-only signup with static code `PICKLE2026` (max 5 users)
+- Username/password login with persisted session
+- Direct and group chats with real-time messages
+- Meal invitations (🍳 / 🍛 / 🍽) with Going / Maybe / Not going / Wait for me responses, live counts and 20-minute expiry enforced server-side
+- Background notifications via realtime foreground service, tap-to-open chat
+- Playful Material 3 UI, light/dark
 
 ## Build
 
 ```bash
-cp local.properties.example local.properties   # fill in SDK path + Supabase keys
+cp local.properties.example local.properties   # fill in SDK path + Supabase URL/anon key
 ./gradlew assembleDebug
-./gradlew test
 ```
 
-Release build (`assembleRelease`) produces a minified APK for private distribution; no Play Store publishing.
-
-## Status
-
-Project skeleton. See development priorities in `docs/FEATURES.MD` (trimmed v1 scope).
+APK: `app/build/outputs/apk/debug/app-debug.apk`. Private sideload distribution only.

@@ -1,0 +1,138 @@
+# Pickle — Architecture & How It Works
+
+Pickle is a private Android app for up to 5 friends to coordinate meals (breakfast / lunch / dinner) without cluttering WhatsApp.
+
+**Stack:** Kotlin · Jetpack Compose (Material 3) · MVVM · Hilt · KSP · Ktor · supabase-kt · Supabase (Postgres, Auth, Realtime, RLS) · Firebase Cloud Messaging (optional push path).
+
+---
+
+## 1. What works in the app
+
+| Area | Behaviour |
+|---|---|
+| Registration | Username + display name + password + **static invite code** (`PICKLE2026`). Limited to 5 users. No email needed. |
+| Login | Username + password, session persisted on device. |
+| Home | Greeting, "Your crew" row (tap a friend to open a DM), conversation list with last message / meal invite preview and time, "＋ Group" dialog to create a group, profile button. |
+| Direct chats | One per pair (enforced by `direct_key`), created atomically via `get_or_create_direct` RPC. |
+| Group chats | Create with name + selected friends, rename, add/remove members, leave group. Any member can manage (no owner — trimmed v1). |
+| Text messaging | Real-time send/receive, multiline, sender names in groups, timestamps, optimistic append. |
+| Meal invitations | One-tap 🍳 Breakfast / 🍛 Lunch / 🍽 Dinner buttons. Rendered as colourful cards with countdown, expiry, and 4 response buttons: Going 🙌, Maybe 🤔, Not going 🙅, Wait for me 🏃. Responses are live for everyone, changeable until expiry. |
+| Expiry | Default 20 minutes. Enforced **server-side** by a Postgres trigger (`INVITATION_EXPIRED`) plus RLS checks; UI just disables buttons. |
+| Notifications | Foreground realtime service listens to Supabase and posts notifications for messages, new invitations and responses to your invitations. Tapping a notification opens that chat. Also handles FCM data messages if a sender is added later. |
+| Profile | Edit display name, view username/invite code/version, logout. |
+| Theme | Playful Material 3 visuals, system light/dark. |
+
+---
+
+## 2. Project layout
+
+```
+app/src/main/java/com/pickle/app/
+  PickleApplication.kt        Hilt app + notification channels
+  MainActivity.kt             Edge-to-edge Compose host, notification intent handling, app visibility flag
+  data/
+    Models.kt                 @Serializable DTOs (tables + insert payloads)
+    AuthRepository.kt         Signup via Auth REST, login/logout, profiles, device token
+    ChatRepository.kt         Conversations, messages, invitations, responses, group RPCs
+  di/AppModule.kt             SupabaseClient + Ktor HttpClient providers
+  notifications/
+    NotificationHelper.kt     Channels, notification builders, deep-link extras
+    PickleRealtimeService.kt  Foreground service: realtime listener → local notifications
+    PickleFirebaseService.kt  Optional FCM data-message handler
+  ui/
+    PickleApp.kt              Auth-state gate + Navigation (home / chat/{id} / profile)
+    RootViewModel.kt          Exposes Supabase sessionStatus
+    auth/ home/ chat/ profile/
+    components/Components.kt  Avatar helpers
+    theme/                    Colours, shapes, typography
+  util/                       ActiveChat flag, time formatting
+supabase/migrations/
+  20261220000000_init.sql     Complete schema + triggers + RPCs + RLS + realtime publication
+docs/
+  FEATURES.MD                 Product spec
+  SETUP.md                    Supabase + Firebase setup
+  ARCHITECTURE.md             This file
+```
+
+---
+
+## 3. Database schema (Supabase Postgres)
+
+| Table | Purpose | Key columns |
+|---|---|---|
+| `profiles` | User profile linked 1:1 to `auth.users` (auto-created by trigger) | `id`, `username` unique, `display_name`, `last_active_at` |
+| `conversations` | Direct or group chat | `type` (`direct`/`group`), `name`, `direct_key` unique |
+| `conversation_members` | Membership join table | PK `(conversation_id, user_id)` |
+| `messages` | Text messages (immutable) | `conversation_id`, `sender_id`, `body`, `created_at` |
+| `meal_invitations` | Structured meal invite | `meal_type`, `expires_at` default `now()+20m`, `scheduled_for` |
+| `invitation_responses` | One response per user per invitation | PK `(invitation_id, user_id)`, `response` |
+| `device_tokens` | FCM token per user (for future push sender) | `user_id` PK, `token` |
+
+Private schema (not reachable through the API):
+
+- `private.app_config` — holds `invite_code = PICKLE2026`.
+- `private.before_auth_user_insert()` — trigger on `auth.users` BEFORE INSERT: enforces max 5 users, checks invite code against `app_config`, validates/normalizes username, rejects duplicates, auto-confirms email.
+- `private.after_auth_user_insert()` — creates the matching `profiles` row from signup metadata.
+- `private.guard_invitation_response()` — trigger on `invitation_responses` that rejects inserts/updates after `expires_at` and stamps `updated_at`.
+
+### RPCs (`security definer`, authenticated only)
+
+- `get_or_create_direct(p_other uuid) -> uuid` — finds/creates the pair conversation and both memberships.
+- `create_group(p_name text, p_members uuid[]) -> uuid` — creates group + adds creator and selected friends.
+- `add_group_member(p_conversation uuid, p_user uuid)` / `remove_group_member(...)` — membership changes after verifying caller is a member of a group.
+- `is_conversation_member(p_conversation uuid) -> boolean` — helper used by RLS policies.
+
+### Row Level Security
+
+Every table has RLS enabled:
+
+- `profiles`: any authenticated user can read all profiles; update own row only.
+- `conversations`, `conversation_members`, `messages`, `meal_invitations`, `invitation_responses`: readable only when the caller is a member of the conversation (helper function). Messages/invitations insert only as yourself. Responses: only your own row, only if you are a member **and** `expires_at > now()`.
+- `device_tokens`: own row only.
+- Realtime publication includes `messages`, `meal_invitations`, `invitation_responses`, `conversations`, `conversation_members` so Postgres changes are delivered respecting the same RLS.
+
+---
+
+## 4. Auth flow
+
+1. **Register** → app POSTs directly to `${SUPABASE_URL}/auth/v1/signup` with email `username@pickle.local`, password, and metadata `{username, display_name, invite_code}`.
+2. Postgres trigger validates the invite code, 5-user cap and username uniqueness before the user row is written. Errors like `INVALID_INVITE_CODE` are mapped to friendly messages in `AuthRepository`.
+3. Trigger marks the user confirmed and creates the profile row.
+4. App calls `signInWith(Email)` with the same credentials. Supabase session is persisted by supabase-kt's default session manager.
+5. `PickleApp` observes `auth.sessionStatus`: `Initializing` → splash, `NotAuthenticated` → AuthScreen, `Authenticated` → main navigation.
+
+No Edge Functions or service-role keys are required.
+
+---
+
+## 5. Real-time & notifications
+
+- **Chat screens** subscribe to Postgres change flows on their channel (messages, invitations, responses, members, conversation updates) and update state live.
+- **Home** subscribes to messages/invitations/member/conversation changes and refreshes summaries.
+- **Background notifications**: `PickleRealtimeService` is a `specialUse` foreground service started after login and stopped on logout. It subscribes to `messages`, `meal_invitations`, `invitation_responses` and posts a system notification when someone else acts. Notifications are suppressed for the conversation currently open in the foreground. Tapping a notification launches `MainActivity` with `extra_conversation_id`, which navigates straight into that chat.
+- **FCM**: `PickleFirebaseService` is wired for data messages (`title`, `body`, `conversation_id`, `type`) and the device token is saved to `device_tokens`, so a server-side push sender can be added later without app changes. Currently no push server is deployed (Supabase Edge Function deploy isn't available on the CLI account used), so the foreground service is the notification path.
+
+Trade-off: the foreground service shows an ongoing low-priority notification ("Pickle is listening 🥒") and some OEM battery savers may still kill it — tell friends to disable battery optimisation for Pickle if pings lag. This replaced FCM as the reliable zero-backend option.
+
+---
+
+## 6. UI / design
+
+- Cream background, pickle-green gradients, sunny/coral/lilac meal cards, rounded 24–28dp cards and pill buttons.
+- Avatars are generated locally from the name (colour hash + initial) — no profile pictures in v1.
+- Meal invitations use large emoji, countdown text and big tap targets for one-handed use while walking to the mess.
+- Dark theme uses deep green-black surfaces; follows system setting.
+
+---
+
+## 7. Deliberately deferred (trimmed v1)
+
+No offline outbox / Room cache, delivery receipts, unread badges, typing indicators, presence, edit/delete/reply, notification mute toggles, profile pictures, media/voice/calls, owner-only group permissions. `docs/FEATURES.MD` keeps the full product vision; these can be layered on without changing the schema significantly (except receipts/unread).
+
+---
+
+## 8. Testing done
+
+- `./gradlew assembleDebug` passes.
+- Backend verified against the live Supabase project via REST: signup with wrong code rejected (`INVALID_INVITE_CODE`), signup with right code auto-confirms + creates profile, direct RPC idempotent, messages read/write, non-member sees `[]` and is blocked from inserting (RLS error `42501`), group RPC adds members, invitation → response insert/change works, response after expiry rejected (`INVITATION_EXPIRED`), non-member cannot see invitations, realtime publication contains all 5 tables.
+- Test users deleted; database is clean (0 users/profiles/conversations).

@@ -1,41 +1,51 @@
 package com.pickle.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableStateOf
+import com.pickle.app.notifications.NotificationHelper
+import com.pickle.app.ui.PickleApp
 import com.pickle.app.ui.theme.PickleTheme
+import com.pickle.app.util.ActiveChat
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    private val openConversationId = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        openConversationId.value = intent?.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID)
         setContent {
             PickleTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    Placeholder()
-                }
+                PickleApp(
+                    openConversationId = openConversationId.value,
+                    onOpenHandled = { openConversationId.value = null }
+                )
             }
         }
     }
-}
 
-@Composable
-private fun Placeholder() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text = "Pickle", style = MaterialTheme.typography.headlineMedium)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID)?.let {
+            openConversationId.value = it
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ActiveChat.appVisible = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        ActiveChat.appVisible = false
     }
 }

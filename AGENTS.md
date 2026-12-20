@@ -1,13 +1,15 @@
 # Pickle - Agent Instructions
 
-Private Android messaging + meal-coordination app for max 5 users. Product spec: `docs/FEATURES.MD`.
+Private Android messaging + meal-coordination app for max 5 users. Product spec: `docs/FEATURES.MD`. Architecture: `docs/ARCHITECTURE.md`. Setup: `docs/SETUP.md`.
 
 ## Stack & Structure
-- **Path:** single Android module in `app/` (Kotlin, Jetpack Compose, Hilt, Room, Navigation Compose, Supabase, FCM)
+- **Path:** single Android module in `app/` (Kotlin, Jetpack Compose, Hilt, KSP, Room dep, Navigation Compose, Supabase, FCM-ready)
 - **Namespace / appId:** `com.pickle.app`
 - **Package root:** `app/src/main/java/com/pickle/app/`
-- **Backend:** Supabase Postgres + Auth + Realtime + Edge Functions (FCM sender), RLS on every table
-- **min/target SDK:** 26 / 37, Java 11, universal APK (no ABI splits)
+- **Backend:** Supabase Postgres + Auth + Realtime + RLS; static invite code in `private.app_config` (`PICKLE2026`); signup enforced by `auth.users` trigger (max 5 users, auto-confirm); group/direct RPCs are `security definer`
+- **Migrations:** `supabase/migrations/20261220000000_init.sql` (live project `bvurjoitvqnakixktkhv`; connect via `aws-1-ap-south-1.pooler.supabase.com` with user `postgres.<ref>`)
+- **min/target SDK:** 26 / 37, Java 17, universal APK (no ABI splits)
+- **Background notifications:** `PickleRealtimeService` foreground service (`specialUse`) listening to Supabase Realtime; `PickleFirebaseService` handles FCM data messages if a sender is later deployed (no Edge Functions currently deployed).
 
 ## Commands
 ```bash
@@ -16,10 +18,10 @@ Private Android messaging + meal-coordination app for max 5 users. Product spec:
 ./gradlew test               # Unit tests
 ```
 Requires `local.properties` with `sdk.dir`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` (see `local.properties.example`).
-`app/google-services.json` is optional until FCM is set up; the google-services plugin is applied only when it exists.
+`app/google-services.json` is gitignored and present locally; the google-services plugin is applied only when it exists.
 
 ## Rules
-- Never commit `local.properties`, service-role keys, FCM private keys, or `google-services.json`.
-- Only the Supabase anon key may be embedded in the app; all sensitive operations go through Edge Functions / RLS.
-- Server-generated timestamps; invitation expiry enforced in Postgres (`expires_at > now()`), not only client-side.
+- Never commit `local.properties`, service-role keys, FCM private keys, `*adminsdk*.json`, or `google-services.json`.
+- Only the Supabase anon key may be embedded in the app; all sensitive operations go through RLS / `security definer` RPCs.
+- Server-generated timestamps; invitation expiry enforced in Postgres (`guard_invitation_response` trigger + RLS `expires_at > now()`), not only client-side.
 - v1 is deliberately trimmed: no offline outbox, delivered receipts, typing, presence, edit/delete, replies, notification prefs, profile pictures, calls, or media.

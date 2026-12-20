@@ -1,0 +1,54 @@
+package com.pickle.app.util
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+fun parseTimestamp(iso: String?): Long {
+    if (iso.isNullOrBlank()) return 0L
+    return runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
+        .recoverCatching { Instant.parse(iso).toEpochMilli() }
+        .getOrDefault(0L)
+}
+
+fun formatClock(epochMillis: Long): String {
+    if (epochMillis <= 0L) return ""
+    val dt = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault())
+    return dt.format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
+}
+
+fun formatHomeTime(epochMillis: Long): String {
+    if (epochMillis <= 0L) return ""
+    val zone = ZoneId.systemDefault()
+    val dt = Instant.ofEpochMilli(epochMillis).atZone(zone)
+    val today = LocalDate.now(zone)
+    return when (dt.toLocalDate()) {
+        today -> dt.format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
+        today.minusDays(1) -> "Yesterday"
+        else -> dt.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
+    }
+}
+
+fun formatRemaining(expiresAtMillis: Long, nowMillis: Long): String {
+    val remaining = expiresAtMillis - nowMillis
+    if (remaining <= 0) return "expired"
+    val totalSeconds = remaining / 1000
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return if (minutes > 0) "${minutes}m ${seconds}s left" else "${seconds}s left"
+}
+
+fun formatTimeAgo(lastActiveIso: String): String {
+    val ms = parseTimestamp(lastActiveIso)
+    if (ms <= 0) return "offline"
+    val diff = System.currentTimeMillis() - ms
+    return when {
+        diff < 60_000 -> "just now"
+        diff < 3_600_000 -> "${diff / 60_000}m ago"
+        diff < 86_400_000 -> "${diff / 3_600_000}h ago"
+        else -> "${diff / 86_400_000}d ago"
+    }
+}

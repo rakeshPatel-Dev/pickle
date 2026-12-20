@@ -1,0 +1,149 @@
+package com.pickle.app.notifications
+
+import android.app.Service
+import android.content.Intent
+import android.os.IBinder
+import com.google.firebase.messaging.FirebaseMessaging
+import com.pickle.app.data.AuthRepository
+import com.pickle.app.data.ChatRepository
+import com.pickle.app.data.InvitationResponse
+import com.pickle.app.data.MealInvitation
+import com.pickle.app.data.Message
+import com.pickle.app.util.ActiveChat
+import dagger.hilt.android.AndroidEntryPoint
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.decodeRecordOrNull
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import javax.inject.Inject
+
+@AndroidEntryPoint
+class PickleRealtimeService : Service() {
+
+    @Inject lateinit var supabase: SupabaseClient
+    @Inject lateinit var authRepository: AuthRepository
+    @Inject lateinit var chatRepository: ChatRepository
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var channelId: String? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        NotificationHelper.createChannels(this)
+        startForeground(NotificationHelper.SERVICE_NOTIFICATION_ID, NotificationHelper.serviceNotification(this))
+        val myId = authRepository.currentUserId()
+        if (myId == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (channelId != null) return START_STICKY
+        channelId = "pickle-notify-$myId"
+        scope.launch { listen(myId) }
+        return START_STICKY
+    }
+
+    private suspend fun listen(myId: String) {
+        val profiles = runCatching { authRepository.fetchProfiles() }.getOrDefault(emptyList())
+            .associateBy { it.id }
+        fun nameOf(userId: String): String = profiles[userId]?.displayName ?: "Someone"
+
+        runCatching {
+            val token = FirebaseMessaging.getInstance().token.await()
+            authRepository.saveDeviceToken(myId, token)
+        }
+
+        val channel = supabase.channel(channelId!!)
+        val messageFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "messages" }
+        val invitationFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "meal_invitations" }
+        val responseFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "invitation_responses" }
+
+        channel.subscribe()
+
+        scope.launch {
+            messageFlow.collect { action ->
+                val msg = (action as? PostgresAction.Insert)?.decodeRecordOrNull<Message>() ?: return@collect
+                if (msg.senderId == myId || ActiveChat.isViewing(msg.conversationId)) return@collect
+                NotificationHelper.showMessage(
+                    this@PickleRealtimeService,
+                    msg.id,
+                    nameOf(msg.senderId),
+                    msg.body,
+                    msg.conversationId
+                )
+            }
+        }
+        scope.launch {
+            invitationFlow.collect { action ->
+                val inv = (action as? PostgresAction.Insert)?.decodeRecordOrNull<MealInvitation>() ?: return@collect
+                if (inv.senderId == myId || ActiveChat.isViewing(inv.conversationId)) return@collect
+                val emoji = mealEmoji(inv.mealType)
+                NotificationHelper.showInvitation(
+                    this@PickleRealtimeService,
+                    inv.id,
+                    nameOf(inv.senderId),
+                    "is heading for ${inv.mealType} $emoji — tap to join!",
+                    inv.conversationId
+                )
+            }
+        }
+        scope.launch {
+            responseFlow.collect { action ->
+                val resp = when (action) {
+                    is PostgresAction.Insert -> action.decodeRecordOrNull<InvitationResponse>()
+                    is PostgresAction.Update -> action.decodeRecordOrNull<InvitationResponse>()
+                    else -> null
+                } ?: return@collect
+                if (resp.userId == myId) return@collect
+                val invitation = runCatching {
+                    supabase.from("meal_invitations")
+                        .select { filter { eq("id", resp.invitationId) } }
+                        .decodeSingleOrNull<MealInvitation>()
+                }.getOrNull() ?: return@collect
+                if (invitation.senderId != myId) return@collect
+                val label = responseLabel(resp.response)
+                val emoji = mealEmoji(invitation.mealType)
+                NotificationHelper.showResponse(
+                    this@PickleRealtimeService,
+                    "${resp.invitationId}-${resp.userId}",
+                    "Your ${invitation.mealType} plan $emoji",
+                    "${nameOf(resp.userId)} is $label",
+                    invitation.conversationId
+                )
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        channelId?.let { id ->
+            scope.launch { runCatching { supabase.realtime.removeChannel(supabase.channel(id)) } }
+        }
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        fun mealEmoji(type: String): String = when (type) {
+            "breakfast" -> "🍳"
+            "lunch" -> "🍛"
+            else -> "🍽"
+        }
+
+        fun responseLabel(response: String): String = when (response) {
+            "going" -> "going 🙌"
+            "maybe" -> "a maybe 🤔"
+            "not_going" -> "not going 🙅"
+            "wait_for_me" -> "coming soon 🏃"
+            else -> response
+        }
+    }
+}
