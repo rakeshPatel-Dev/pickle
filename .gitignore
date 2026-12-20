@@ -17,6 +17,9 @@ service-account*.json
 *service-account*.json
 google-credentials*.json
 firebase-adminsdk*.json
+*firebase-adminsdk*.json
+*adminsdk*.json
+google-services.json
 .idea/
 *.iws
 /captures
