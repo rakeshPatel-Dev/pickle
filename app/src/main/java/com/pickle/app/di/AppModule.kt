@@ -13,6 +13,7 @@ import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.serializer.KotlinXSerializer
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
@@ -37,6 +38,7 @@ object AppModule {
         supabaseKey = BuildConfig.SUPABASE_ANON_KEY
     ) {
         defaultSerializer = KotlinXSerializer(json)
+        httpEngine = OkHttp.create()
         install(Auth) {
             alwaysAutoRefresh = true
             autoLoadFromStorage = true

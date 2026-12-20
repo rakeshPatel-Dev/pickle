@@ -12,6 +12,7 @@ import com.pickle.app.data.Message
 import com.pickle.app.util.ActiveChat
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel
@@ -53,8 +54,13 @@ class PickleRealtimeService : Service() {
     }
 
     private suspend fun listen(myId: String) {
+        runCatching { supabase.auth.awaitInitialization() }
         val profiles = runCatching { authRepository.fetchProfiles() }.getOrDefault(emptyList())
             .associateBy { it.id }
+        val myInvitations = runCatching { chatRepository.fetchInvitationsBySender(myId) }
+            .getOrDefault(emptyList())
+            .associate { it.id to (it.conversationId to it.mealType) }
+            .toMutableMap()
         fun nameOf(userId: String): String = profiles[userId]?.displayName ?: "Someone"
 
         runCatching {
@@ -85,7 +91,11 @@ class PickleRealtimeService : Service() {
         scope.launch {
             invitationFlow.collect { action ->
                 val inv = (action as? PostgresAction.Insert)?.decodeRecordOrNull<MealInvitation>() ?: return@collect
-                if (inv.senderId == myId || ActiveChat.isViewing(inv.conversationId)) return@collect
+                if (inv.senderId == myId) {
+                    myInvitations[inv.id] = inv.conversationId to inv.mealType
+                    return@collect
+                }
+                if (ActiveChat.isViewing(inv.conversationId)) return@collect
                 val emoji = mealEmoji(inv.mealType)
                 NotificationHelper.showInvitation(
                     this@PickleRealtimeService,
@@ -104,20 +114,16 @@ class PickleRealtimeService : Service() {
                     else -> null
                 } ?: return@collect
                 if (resp.userId == myId) return@collect
-                val invitation = runCatching {
-                    supabase.from("meal_invitations")
-                        .select { filter { eq("id", resp.invitationId) } }
-                        .decodeSingleOrNull<MealInvitation>()
-                }.getOrNull() ?: return@collect
-                if (invitation.senderId != myId) return@collect
+                val (conversationId, mealType) = myInvitations[resp.invitationId] ?: return@collect
+                if (ActiveChat.isViewing(conversationId)) return@collect
                 val label = responseLabel(resp.response)
-                val emoji = mealEmoji(invitation.mealType)
+                val emoji = mealEmoji(mealType)
                 NotificationHelper.showResponse(
                     this@PickleRealtimeService,
                     "${resp.invitationId}-${resp.userId}",
-                    "Your ${invitation.mealType} plan $emoji",
+                    "Your $mealType plan $emoji",
                     "${nameOf(resp.userId)} is $label",
-                    invitation.conversationId
+                    conversationId
                 )
             }
         }

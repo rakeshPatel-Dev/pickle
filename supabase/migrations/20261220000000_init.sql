@@ -438,3 +438,11 @@ begin
         begin alter publication supabase_realtime add table public.conversation_members; exception when duplicate_object then null; end;
     end if;
 end $$;
+
+-- Full replica identity so Realtime can evaluate RLS on UPDATE/DELETE events.
+alter table public.profiles replica identity full;
+alter table public.conversations replica identity full;
+alter table public.conversation_members replica identity full;
+alter table public.messages replica identity full;
+alter table public.meal_invitations replica identity full;
+alter table public.invitation_responses replica identity full;

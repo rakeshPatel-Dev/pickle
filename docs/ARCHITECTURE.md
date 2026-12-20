@@ -90,6 +90,7 @@ Every table has RLS enabled:
 - `conversations`, `conversation_members`, `messages`, `meal_invitations`, `invitation_responses`: readable only when the caller is a member of the conversation (helper function). Messages/invitations insert only as yourself. Responses: only your own row, only if you are a member **and** `expires_at > now()`.
 - `device_tokens`: own row only.
 - Realtime publication includes `messages`, `meal_invitations`, `invitation_responses`, `conversations`, `conversation_members` so Postgres changes are delivered respecting the same RLS.
+- All public tables use `REPLICA IDENTITY FULL` (in the migration) so Realtime can evaluate RLS on UPDATE/DELETE events; without it UPDATE events for `invitation_responses` were not delivered.
 
 ---
 
@@ -108,6 +109,7 @@ No Edge Functions or service-role keys are required.
 ## 5. Real-time & notifications
 
 - **Chat screens** subscribe to Postgres change flows on their channel (messages, invitations, responses, members, conversation updates) and update state live.
+- **Ktor engine:** the Supabase client uses `OkHttp.create()` (`ktor-client-okhttp`). The `ktor-client-android` engine does **not** support `WebSocketCapability`, so Realtime silently failed to connect with it — keep OkHttp on the Supabase client.
 - **Home** subscribes to messages/invitations/member/conversation changes and refreshes summaries.
 - **Background notifications**: `PickleRealtimeService` is a `specialUse` foreground service started after login and stopped on logout. It subscribes to `messages`, `meal_invitations`, `invitation_responses` and posts a system notification when someone else acts. Notifications are suppressed for the conversation currently open in the foreground. Tapping a notification launches `MainActivity` with `extra_conversation_id`, which navigates straight into that chat.
 - **FCM**: `PickleFirebaseService` is wired for data messages (`title`, `body`, `conversation_id`, `type`) and the device token is saved to `device_tokens`, so a server-side push sender can be added later without app changes. Currently no push server is deployed (Supabase Edge Function deploy isn't available on the CLI account used), so the foreground service is the notification path.
@@ -133,6 +135,28 @@ No offline outbox / Room cache, delivery receipts, unread badges, typing indicat
 
 ## 8. Testing done
 
-- `./gradlew assembleDebug` passes.
-- Backend verified against the live Supabase project via REST: signup with wrong code rejected (`INVALID_INVITE_CODE`), signup with right code auto-confirms + creates profile, direct RPC idempotent, messages read/write, non-member sees `[]` and is blocked from inserting (RLS error `42501`), group RPC adds members, invitation → response insert/change works, response after expiry rejected (`INVITATION_EXPIRED`), non-member cannot see invitations, realtime publication contains all 5 tables.
-- Test users deleted; database is clean (0 users/profiles/conversations).
+### Backend (live Supabase project, via REST/psql)
+- Wrong invite code rejected (`INVALID_INVITE_CODE`); correct code auto-confirms and triggers profile creation.
+- Max-5 users cap and duplicate username enforced by trigger.
+- `get_or_create_direct` idempotent; `create_group` adds creator + selected members.
+- Non-member sees `[]` for messages/invitations and insert is blocked by RLS (`42501`).
+- Invitation → response insert and change work; response after `expires_at` rejected with `INVITATION_EXPIRED`.
+- Realtime publication includes `messages`, `meal_invitations`, `invitation_responses`, `conversations`, `conversation_members`.
+
+### On-device (Android 16 / API 36 emulator, `app-debug.apk`)
+- Signup with `PICKLE2026` from the UI → notification permission prompt (ALLOW) → Home shows "Hey Kunal 👋" and foreground service running (`isForeground=true`).
+- Second user created via REST; DM message delivered live to Home + system notification (`Bob B` / message text) with correct title/body.
+- Opened chat, sent message from app (persisted in Postgres), sent Dinner invitation → card rendered with emoji, countdown and 4 response buttons.
+- Second user responded Going → card updated live to "🙌 Going (1): Bob"; tapping "Wait for me 🏃" in app persisted `kunal=wait_for_me`.
+- Background (`HOME`): invitation notification ("Bob B is heading for dinner 🍽 — tap to join!"), response notification ("Your dinner plan 🍽" / "Bob B is going 🙌"), UPDATE response notification ("Bob B is a maybe 🤔").
+- Notification deep link (`extra_conversation_id`) launched straight into the chat.
+- Expired invitation card shows "You · Expired" + "⏰ This invite expired — start a new one!", buttons disabled, tapping did not create a response row.
+- Created group "Mess Squad" with Bob from UI → group chat opened with "2 pickle pals", group info dialog shows members / Remove / Leave group.
+- Realtime connection log confirmed `Connected to realtime websocket!`; no `FATAL EXCEPTION` in logcat.
+
+### Bugs found & fixed during device testing
+1. Realtime failed with `Engine doesn't support WebSocketCapability` → switched Supabase client to OkHttp engine.
+2. Response UPDATE events missing with RLS → set `REPLICA IDENTITY FULL` on public tables.
+3. Response notification REST lookup ran with anon token when session wasn't ready → service now awaits auth init and caches its own invitations instead of querying mid-stream.
+
+After testing, all test users/conversations were deleted; database is clean (0 users/profiles/conversations).

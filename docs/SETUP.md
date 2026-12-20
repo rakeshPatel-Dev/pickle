@@ -61,6 +61,8 @@ Already configured via `app/google-services.json` (ignored by git). The app regi
 
 ## 4. Build & install
 
+Verified end-to-end on an Android 16 (API 36) emulator with `app-debug.apk`: signup, DM, group, live messages, meal invitations/responses, expiry and background notifications all pass (details in `docs/ARCHITECTURE.md` §8).
+
 ```bash
 ./gradlew assembleDebug
 ```
