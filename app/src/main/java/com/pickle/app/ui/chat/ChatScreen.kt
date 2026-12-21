@@ -2,7 +2,9 @@ package com.pickle.app.ui.chat
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material3.AlertDialog
@@ -102,6 +106,9 @@ fun ChatScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var input by rememberSaveable { mutableStateOf("") }
     var showGroupInfo by remember { mutableStateOf(false) }
+    var menuMessage by remember { mutableStateOf<Message?>(null) }
+    var editTarget by remember { mutableStateOf<Message?>(null) }
+    var deleteTarget by remember { mutableStateOf<Message?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val listState = rememberLazyListState()
 
@@ -206,11 +213,13 @@ fun ChatScreen(
                     when (val item = items[index]) {
                         is ChatItem.TextItem -> {
                             val sender = state.profiles[item.message.senderId]
+                            val canManage = item.message.senderId == myId && item.message.deletedAt == null
                             MessageBubble(
                                 message = item.message,
                                 sender = sender,
                                 showSender = isGroup,
-                                isMine = item.message.senderId == myId
+                                isMine = item.message.senderId == myId,
+                                onLongPress = if (canManage) ({ menuMessage = item.message }) else null
                             )
                         }
                         is ChatItem.MealItem -> {
@@ -231,6 +240,96 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    menuMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { menuMessage = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Message", fontWeight = FontWeight.Black) },
+            text = {
+                Column {
+                    TextButton(
+                        onClick = { editTarget = msg; menuMessage = null },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, tint = PickleGreen, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Edit message", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(
+                        onClick = { deleteTarget = msg; menuMessage = null },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.Delete, contentDescription = null, tint = PickleCoral, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Delete message", color = PickleCoral, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { menuMessage = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    editTarget?.let { target ->
+        var text by remember(target.id) { mutableStateOf(target.body) }
+        AlertDialog(
+            onDismissRequest = { editTarget = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Edit message", fontWeight = FontWeight.Black) },
+            text = {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    placeholder = { Text("Message") },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (text.isNotBlank()) {
+                            viewModel.editMessage(target.id, text)
+                            editTarget = null
+                        }
+                    },
+                    enabled = text.isNotBlank() && text != target.body,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PickleGreen)
+                ) { Text("Save", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Delete message?", fontWeight = FontWeight.Black) },
+            text = { Text("Everyone will see it as deleted. This can't be undone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteMessage(target.id)
+                        deleteTarget = null
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PickleCoral)
+                ) { Text("Delete", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showGroupInfo && isGroup) {
@@ -297,12 +396,14 @@ private fun ChatHeader(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
     message: Message,
     sender: Profile?,
     showSender: Boolean,
-    isMine: Boolean
+    isMine: Boolean,
+    onLongPress: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -317,27 +418,38 @@ private fun MessageBubble(
                 modifier = Modifier.padding(start = 8.dp, bottom = 2.dp)
             )
         }
-        Box(
-            modifier = Modifier
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 20.dp,
-                        topEnd = 20.dp,
-                        bottomStart = if (isMine) 20.dp else 6.dp,
-                        bottomEnd = if (isMine) 6.dp else 20.dp
-                    )
-                )
-                .background(if (isMine) PickleGreen else MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 14.dp, vertical = 9.dp)
-        ) {
+        val deleted = message.deletedAt != null
+        val bubbleShape = RoundedCornerShape(
+            topStart = 20.dp,
+            topEnd = 20.dp,
+            bottomStart = if (isMine) 20.dp else 6.dp,
+            bottomEnd = if (isMine) 6.dp else 20.dp
+        )
+        val bubbleModifier = Modifier
+            .clip(bubbleShape)
+            .background(if (isMine) PickleGreen else MaterialTheme.colorScheme.surface)
+            .let { base ->
+                if (onLongPress != null) {
+                    base.combinedClickable(onClick = {}, onLongClick = onLongPress)
+                } else base
+            }
+            .padding(horizontal = 14.dp, vertical = 9.dp)
+        Box(modifier = bubbleModifier) {
             Text(
-                text = message.body,
-                color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.bodyLarge
+                text = if (deleted) "This message was deleted" else message.body,
+                color = when {
+                    deleted && isMine -> Color.White.copy(alpha = 0.75f)
+                    deleted -> MaterialTheme.colorScheme.onSurfaceVariant
+                    isMine -> Color.White
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                fontStyle = if (deleted) androidx.compose.ui.text.font.FontStyle.Italic else null
             )
         }
+        val edited = message.editedAt != null && !deleted
         Text(
-            text = formatClock(parseTimestamp(message.createdAt)),
+            text = formatClock(parseTimestamp(message.createdAt)) + if (edited) " · edited" else "",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

@@ -7,6 +7,8 @@ import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -70,6 +72,22 @@ class ChatRepository @Inject constructor(
     suspend fun sendMessage(conversationId: String, senderId: String, body: String): Message =
         supabase.from("messages")
             .insert(MessageInsert(conversationId, senderId, body.trim())) {
+                select()
+            }
+            .decodeSingle()
+
+    suspend fun editMessage(messageId: String, body: String): Message =
+        supabase.from("messages")
+            .update({ set("body", body.trim()) }) {
+                filter { eq("id", messageId) }
+                select()
+            }
+            .decodeSingle()
+
+    suspend fun deleteMessage(messageId: String): Message =
+        supabase.from("messages")
+            .update({ set("deleted_at", OffsetDateTime.now(ZoneOffset.UTC).toString()) }) {
+                filter { eq("id", messageId) }
                 select()
             }
             .decodeSingle()

@@ -14,8 +14,8 @@ Pickle is a private Android app for up to 5 friends to coordinate meals (breakfa
 | Login | Username + password, session persisted on device. |
 | Home | Greeting, "Your crew" row (tap a friend to open a DM), conversation list with last message / meal invite preview and time, "＋ Group" dialog to create a group, profile button. |
 | Direct chats | One per pair (enforced by `direct_key`), created atomically via `get_or_create_direct` RPC. |
-| Group chats | Create with name + selected friends, rename, add/remove members, leave group. Any member can manage (no owner — trimmed v1). |
-| Text messaging | Real-time send/receive, multiline, sender names in groups, timestamps, optimistic append. |
+| Group chats | Create with name + selected friends, rename, add/remove members, leave group. Any member can manage (no owner — trimmed v1). A group with zero members left is deleted automatically (cascades messages/invitations). |
+| Text messaging | Real-time send/receive, multiline, sender names in groups, timestamps, optimistic append. Long-press your own message to Edit (shows “· edited”) or Delete (shows “This message was deleted”); others cannot edit/delete it. |
 | Meal invitations | One-tap 🍳 Breakfast / 🍛 Lunch / 🍽 Dinner buttons. Rendered as colourful cards with countdown, expiry, and 4 response buttons: Going 🙌, Maybe 🤔, Not going 🙅, Wait for me 🏃. Responses are live for everyone, changeable until expiry. |
 | Expiry | Default 20 minutes. Enforced **server-side** by a Postgres trigger (`INVITATION_EXPIRED`) plus RLS checks; UI just disables buttons. |
 | Notifications | Foreground realtime service listens to Supabase and posts notifications for messages, new invitations and responses to your invitations. Tapping a notification opens that chat. Also handles FCM data messages if a sender is added later. |
@@ -63,7 +63,7 @@ docs/
 | `profiles` | User profile linked 1:1 to `auth.users` (auto-created by trigger) | `id`, `username` unique, `display_name`, `last_active_at` |
 | `conversations` | Direct or group chat | `type` (`direct`/`group`), `name`, `direct_key` unique |
 | `conversation_members` | Membership join table | PK `(conversation_id, user_id)` |
-| `messages` | Text messages (immutable) | `conversation_id`, `sender_id`, `body`, `created_at` |
+| `messages` | Text messages (sender can edit/soft-delete own) | `conversation_id`, `sender_id`, `body`, `created_at`, `edited_at`, `deleted_at` |
 | `meal_invitations` | Structured meal invite | `meal_type`, `expires_at` default `now()+20m`, `scheduled_for` |
 | `invitation_responses` | One response per user per invitation | PK `(invitation_id, user_id)`, `response` |
 | `device_tokens` | FCM token per user (for future push sender) | `user_id` PK, `token` |
@@ -74,6 +74,8 @@ Private schema (not reachable through the API):
 - `private.before_auth_user_insert()` — trigger on `auth.users` BEFORE INSERT: enforces max 5 users, checks invite code against `app_config`, validates/normalizes username, rejects duplicates, auto-confirms email.
 - `private.after_auth_user_insert()` — creates the matching `profiles` row from signup metadata.
 - `private.guard_invitation_response()` — trigger on `invitation_responses` that rejects inserts/updates after `expires_at` and stamps `updated_at`.
+- `private.guard_message_update()` — trigger on `messages`: only the sender can update; immutable fields (conversation/sender/created_at); editing trims text and stamps `edited_at`; soft delete sets `deleted_at = now()` and clears `body`; deleted messages cannot be edited again (`MESSAGE_DELETED`).
+- `private.cleanup_empty_conversation()` — trigger on `conversation_members` AFTER DELETE: deletes the group when its last member leaves (or account is deleted), so no orphan groups remain.
 
 ### RPCs (`security definer`, authenticated only)
 
@@ -87,7 +89,7 @@ Private schema (not reachable through the API):
 Every table has RLS enabled:
 
 - `profiles`: any authenticated user can read all profiles; update own row only.
-- `conversations`, `conversation_members`, `messages`, `meal_invitations`, `invitation_responses`: readable only when the caller is a member of the conversation (helper function). Messages/invitations insert only as yourself. Responses: only your own row, only if you are a member **and** `expires_at > now()`.
+- `conversations`, `conversation_members`, `messages`, `meal_invitations`, `invitation_responses`: readable only when the caller is a member of the conversation (helper function). Messages/invitations insert only as yourself; messages update policy allows only `sender_id = auth.uid()` (edit/delete own). Responses: only your own row, only if you are a member **and** `expires_at > now()`.
 - `device_tokens`: own row only.
 - Realtime publication includes `messages`, `meal_invitations`, `invitation_responses`, `conversations`, `conversation_members` so Postgres changes are delivered respecting the same RLS.
 - All public tables use `REPLICA IDENTITY FULL` (in the migration) so Realtime can evaluate RLS on UPDATE/DELETE events; without it UPDATE events for `invitation_responses` were not delivered.
@@ -129,7 +131,7 @@ Trade-off: the foreground service shows an ongoing low-priority notification ("P
 
 ## 7. Deliberately deferred (trimmed v1)
 
-No offline outbox / Room cache, delivery receipts, unread badges, typing indicators, presence, edit/delete/reply, notification mute toggles, profile pictures, media/voice/calls, owner-only group permissions. `docs/FEATURES.MD` keeps the full product vision; these can be layered on without changing the schema significantly (except receipts/unread).
+No offline outbox / Room cache, delivery receipts, unread badges, typing indicators, presence, replies, notification mute toggles, profile pictures, media/voice/calls, owner-only group permissions. `docs/FEATURES.MD` keeps the full product vision; these can be layered on without changing the schema significantly (except receipts/unread).
 
 ---
 
@@ -141,6 +143,8 @@ No offline outbox / Room cache, delivery receipts, unread badges, typing indicat
 - `get_or_create_direct` idempotent; `create_group` adds creator + selected members.
 - Non-member sees `[]` for messages/invitations and insert is blocked by RLS (`42501`).
 - Invitation → response insert and change work; response after `expires_at` rejected with `INVITATION_EXPIRED`.
+- Message edit/delete: sender edit sets `edited_at` + new body; non-sender PATCH returns `[]` and leaves row unchanged; sender delete clears body + sets `deleted_at`; editing a deleted message fails with `MESSAGE_DELETED`.
+- Group auto-delete: group with both members removed no longer exists (`count = 0` in conversations).
 - Realtime publication includes `messages`, `meal_invitations`, `invitation_responses`, `conversations`, `conversation_members`.
 
 ### On-device (Android 16 / API 36 emulator, `app-debug.apk`)

@@ -100,6 +100,24 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun editMessage(messageId: String, body: String) {
+        val text = body.trim()
+        if (text.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { chatRepository.editMessage(messageId, text) }
+                .onSuccess { upsertMessage(it) }
+                .onFailure { e -> _state.update { it.copy(error = e.message ?: "Could not edit message") } }
+        }
+    }
+
+    fun deleteMessage(messageId: String) {
+        viewModelScope.launch {
+            runCatching { chatRepository.deleteMessage(messageId) }
+                .onSuccess { upsertMessage(it) }
+                .onFailure { e -> _state.update { it.copy(error = e.message ?: "Could not delete message") } }
+        }
+    }
+
     fun sendInvitation(mealType: String) {
         val myId = _state.value.myId ?: return
         if (_state.value.sending) return
@@ -171,10 +189,14 @@ class ChatViewModel @Inject constructor(
         _state.update { it.copy(allProfiles = allProfiles, profiles = profileMap, members = members) }
     }
 
-    private fun addMessage(msg: Message) {
+    private fun addMessage(msg: Message) = upsertMessage(msg)
+
+    private fun upsertMessage(msg: Message) {
         _state.update { s ->
-            if (s.messages.any { it.id == msg.id }) s
-            else s.copy(messages = (s.messages + msg).sortedBy { it.createdAt })
+            val exists = s.messages.any { it.id == msg.id }
+            val updated = if (exists) s.messages.map { if (it.id == msg.id) msg else it }
+            else s.messages + msg
+            s.copy(messages = updated.sortedBy { it.createdAt })
         }
     }
 
@@ -220,8 +242,12 @@ class ChatViewModel @Inject constructor(
 
                 launch {
                     messages.collect { action ->
-                        val msg = (action as? PostgresAction.Insert)?.decodeRecordOrNull<Message>() ?: return@collect
-                        addMessage(msg)
+                        val msg = when (action) {
+                            is PostgresAction.Insert -> action.decodeRecordOrNull<Message>()
+                            is PostgresAction.Update -> action.decodeRecordOrNull<Message>()
+                            else -> null
+                        } ?: return@collect
+                        upsertMessage(msg)
                     }
                 }
                 launch {

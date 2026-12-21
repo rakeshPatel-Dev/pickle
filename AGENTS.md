@@ -25,4 +25,5 @@ Requires `local.properties` with `sdk.dir`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` 
 - Never commit `local.properties`, service-role keys, FCM private keys, `*adminsdk*.json`, or `google-services.json`.
 - Only the Supabase anon key may be embedded in the app; all sensitive operations go through RLS / `security definer` RPCs.
 - Server-generated timestamps; invitation expiry enforced in Postgres (`guard_invitation_response` trigger + RLS `expires_at > now()`), not only client-side.
-- v1 is deliberately trimmed: no offline outbox, delivered receipts, typing, presence, edit/delete, replies, notification prefs, profile pictures, calls, or media.
+- Messages: sender can edit/soft-delete own (`edited_at`, `deleted_at`, trigger `guard_message_update`); deleted body is cleared and shows placeholder. Empty groups are auto-deleted by `cleanup_empty_conversation` trigger.
+- v1 is deliberately trimmed: no offline outbox, delivered receipts, typing, presence, replies, notification prefs, profile pictures, calls, or media.
