@@ -14,10 +14,11 @@ Private Android messaging + meal-coordination app for max 5 users. Product spec:
 
 ## Commands
 ```bash
+./gradlew assembleRelease    # Signed, minified release APK (use this for the phone)
 ./gradlew assembleDebug      # Debug APK
-./gradlew assembleRelease    # Release APK
 ./gradlew test               # Unit tests
 ```
+Release signing: `pickle-release-key.jks` (gitignored) + `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWORD` / `RELEASE_KEY_ALIAS` / `RELEASE_KEY_PASSWORD` in `local.properties`. Install release over debug requires uninstalling debug once (different signing keys).
 Requires `local.properties` with `sdk.dir`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` (see `local.properties.example`).
 `app/google-services.json` is gitignored and present locally; the google-services plugin is applied only when it exists.
 

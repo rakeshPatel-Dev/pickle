@@ -22,8 +22,8 @@ Kotlin · Jetpack Compose (Material 3) · MVVM · Hilt · Navigation Compose · 
 ## Build
 
 ```bash
-cp local.properties.example local.properties   # fill in SDK path + Supabase URL/anon key
-./gradlew assembleDebug
+cp local.properties.example local.properties   # fill SDK path, Supabase keys and release signing keys
+./gradlew assembleRelease
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`. Private sideload distribution only.
+Signed release APK: `app/build/outputs/apk/release/app-release.apk`. Private sideload distribution only.

@@ -51,10 +51,30 @@ android {
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
     }
 
+    val releaseKeyFile = rootProject.file(
+        getSecretProperty("RELEASE_STORE_FILE").ifBlank { "pickle-release-key.jks" }
+    )
+    val releaseStorePassword = getSecretProperty("RELEASE_STORE_PASSWORD")
+    val releaseKeyAlias = getSecretProperty("RELEASE_KEY_ALIAS")
+    val releaseKeyPassword = getSecretProperty("RELEASE_KEY_PASSWORD")
+    val hasReleaseKey = releaseKeyFile.exists() && releaseStorePassword.isNotBlank() && releaseKeyAlias.isNotBlank()
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseKey) {
+                storeFile = releaseKeyFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword.ifBlank { releaseStorePassword }
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseKey) signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

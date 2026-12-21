@@ -61,7 +61,15 @@ Already configured via `app/google-services.json` (ignored by git). The app regi
 
 ## 4. Build & install
 
-Verified end-to-end on an Android 16 (API 36) emulator with `app-debug.apk`: signup, DM, group, live messages, meal invitations/responses, expiry and background notifications all pass (details in `docs/ARCHITECTURE.md` §8).
+```bash
+./gradlew assembleRelease
+```
+
+- Signed, minified release APK: `app/build/outputs/apk/release/app-release.apk` (~2.9 MB).
+- Signing uses `pickle-release-key.jks` in the repo root (gitignored) and the `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` keys in `local.properties` (gitignored). Keep the keystore and passwords safe and backed up: future updates must be signed with the same key.
+- Release build is verified on an Android 16 (API 36) emulator (fresh install, signup with the invite code, Home loads) and installed on the connected phone. Debug APK is still available with `./gradlew assembleDebug`.
+
+Verified end-to-end on an Android 16 (API 36) emulator with the app: signup, DM, group, live messages, meal invitations/responses, expiry and background notifications all pass (details in `docs/ARCHITECTURE.md` §8).
 
 ```bash
 ./gradlew assembleDebug
