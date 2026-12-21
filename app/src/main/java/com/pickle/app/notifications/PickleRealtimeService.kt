@@ -6,10 +6,12 @@ import android.os.IBinder
 import com.google.firebase.messaging.FirebaseMessaging
 import com.pickle.app.data.AuthRepository
 import com.pickle.app.data.ChatRepository
+import com.pickle.app.data.Conversation
 import com.pickle.app.data.InvitationResponse
 import com.pickle.app.data.MealInvitation
 import com.pickle.app.data.Message
 import com.pickle.app.util.ActiveChat
+import com.pickle.app.util.parseTimestamp
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
@@ -58,6 +60,10 @@ class PickleRealtimeService : Service() {
         runCatching { supabase.auth.awaitInitialization() }
         val profiles = runCatching { authRepository.fetchProfiles() }.getOrDefault(emptyList())
             .associateBy { it.id }
+        val conversations = runCatching { chatRepository.fetchConversationsFor(myId) }
+            .getOrDefault(emptyList())
+            .associateBy { it.id }
+            .toMutableMap()
         val myInvitations = runCatching { chatRepository.fetchInvitationsBySender(myId) }
             .getOrDefault(emptyList())
             .associate { it.id to (it.conversationId to it.mealType) }
@@ -78,12 +84,20 @@ class PickleRealtimeService : Service() {
             messageFlow.collect { action ->
                 val msg = (action as? PostgresAction.Insert)?.decodeRecordOrNull<Message>() ?: return@collect
                 if (msg.senderId == myId || ActiveChat.isViewing(msg.conversationId)) return@collect
+                val conversation = conversations[msg.conversationId] ?: runCatching {
+                    chatRepository.fetchConversation(msg.conversationId)
+                }.getOrNull()?.also { conversations[msg.conversationId] = it }
+                val senderName = nameOf(msg.senderId)
+                val isGroup = conversation?.type == "group"
+                val title = if (isGroup) conversation?.name ?: "Group" else senderName
+                val body = if (isGroup) "$senderName: ${msg.body}" else msg.body
                 NotificationHelper.showMessage(
                     this@PickleRealtimeService,
                     msg.id,
-                    nameOf(msg.senderId),
-                    msg.body,
-                    msg.conversationId
+                    title,
+                    body,
+                    msg.conversationId,
+                    parseTimestamp(msg.createdAt).takeIf { it > 0L } ?: System.currentTimeMillis()
                 )
             }
         }

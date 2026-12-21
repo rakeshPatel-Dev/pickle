@@ -3,9 +3,10 @@ package com.pickle.app.notifications
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.graphics.BitmapFactory
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
@@ -17,22 +18,34 @@ import com.pickle.app.util.AppPreferences
 
 object NotificationHelper {
     private val recent = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val threads = HashMap<String, ThreadState>()
 
     // Versioned IDs so Android applies the sound to channels created by older installs.
-    const val CHANNEL_MESSAGES = "pickle_messages_v3"
-    const val CHANNEL_INVITATIONS = "pickle_invitations_v3"
+    const val CHANNEL_MESSAGES = "pickle_messages_v5"
+    const val CHANNEL_INVITATIONS = "pickle_invitations_v5"
     const val CHANNEL_SERVICE = "pickle_service"
     const val EXTRA_CONVERSATION_ID = "extra_conversation_id"
     const val SERVICE_NOTIFICATION_ID = 1001
 
+    private data class ThreadState(
+        val title: String,
+        val lines: List<String>,
+        val latestTimestamp: Long
+    )
+
+    private fun soundUri(context: Context): Uri =
+        Uri.parse("android.resource://${context.packageName}/${R.raw.pickle_notification}")
+
+    private fun soundAttributes(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java)
-        val sound = Uri.parse("android.resource://${context.packageName}/${R.raw.pickle_notification}")
-        val soundAttrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
+        val sound = soundUri(context)
+        val soundAttrs = soundAttributes()
 
         val messages = NotificationChannel(
             CHANNEL_MESSAGES,
@@ -62,6 +75,10 @@ object NotificationHelper {
         manager.deleteNotificationChannel("pickle_invitations")
         manager.deleteNotificationChannel("pickle_messages_v2")
         manager.deleteNotificationChannel("pickle_invitations_v2")
+        manager.deleteNotificationChannel("pickle_messages_v3")
+        manager.deleteNotificationChannel("pickle_invitations_v3")
+        manager.deleteNotificationChannel("pickle_messages_v4")
+        manager.deleteNotificationChannel("pickle_invitations_v4")
         manager.createNotificationChannels(listOf(messages, invitations, service))
     }
 
@@ -81,18 +98,61 @@ object NotificationHelper {
         )
     }
 
-    fun showMessage(context: Context, messageId: String, title: String, body: String, conversationId: String) {
+    private fun dismissIntent(context: Context, conversationId: String): PendingIntent {
+        val intent = Intent(context, PickleNotificationDismissReceiver::class.java).apply {
+            putExtra(EXTRA_CONVERSATION_ID, conversationId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            conversationId.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun messageNotificationId(conversationId: String): Int =
+        2000 + (conversationId.hashCode() and 0x7fffffff) % 100000
+
+    fun showMessage(
+        context: Context,
+        messageId: String,
+        title: String,
+        body: String,
+        conversationId: String,
+        timestampMillis: Long = System.currentTimeMillis()
+    ) {
         if (!AppPreferences.allowMessageNotifications() || !isFresh(messageId)) return
+        val state = synchronized(threads) {
+            val previous = threads[conversationId]
+            val lines = ((previous?.lines ?: emptyList()) + body).takeLast(8)
+            val latest = maxOf(previous?.latestTimestamp ?: timestampMillis, timestampMillis)
+            ThreadState(title, lines, latest).also { threads[conversationId] = it }
+        }
+        val style = NotificationCompat.InboxStyle()
+            .setBigContentTitle(state.title)
+        state.lines.forEach { style.addLine(it) }
+        if (state.lines.size > 6) style.setSummaryText("${state.lines.size} new messages")
+
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
             .setLargeIcon(largeIcon(context))
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentTitle(state.title)
+            .setContentText(state.lines.last())
+            .setStyle(style)
+            .setWhen(state.latestTimestamp)
+            .setShowWhen(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSound(soundUri(context))
             .setAutoCancel(true)
             .setContentIntent(contentIntent(context, conversationId))
+            .setDeleteIntent(dismissIntent(context, conversationId))
             .build()
-        notifySafely(context, messageId.hashCode(), notification)
+        notifySafely(context, messageNotificationId(conversationId), notification)
+    }
+
+    fun clearConversation(conversationId: String) {
+        synchronized(threads) { threads.remove(conversationId) }
     }
 
     fun showInvitation(context: Context, invitationId: String, title: String, body: String, conversationId: String) {
@@ -149,5 +209,12 @@ object NotificationHelper {
         runCatching {
             NotificationManagerCompat.from(context).notify(id, notification)
         }
+    }
+}
+
+class PickleNotificationDismissReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val conversationId = intent.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID) ?: return
+        NotificationHelper.clearConversation(conversationId)
     }
 }

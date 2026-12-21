@@ -36,6 +36,6 @@ class SendSound @Inject constructor(@ApplicationContext context: Context) {
     }
 
     private companion object {
-        const val VOLUME = 0.7f
+        const val VOLUME = 1.0f
     }
 }
