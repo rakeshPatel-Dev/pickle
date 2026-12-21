@@ -2,52 +2,54 @@ package com.pickle.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 private val DarkColorScheme = darkColorScheme(
     primary = PickleGreenLight,
-    onPrimary = Color(0xFF17330A),
+    onPrimary = PickleOnPrimaryDark,
     primaryContainer = PickleGreenDark,
-    onPrimaryContainer = Color.White,
+    onPrimaryContainer = PickleOnPrimaryContainerDark,
     secondary = PickleSun,
-    onSecondary = Color(0xFF3F2E00),
+    onSecondary = PickleOnSecondaryDark,
     tertiary = PickleCoral,
-    onTertiary = Color.White,
-    error = Color(0xFFF2B8B5),
-    onError = Color(0xFF601410),
+    onTertiary = PickleOnTertiaryDark,
+    error = PickleErrorDark,
+    onError = PickleOnErrorDark,
     background = PickleCreamDark,
     onBackground = PickleInkDark,
     surface = PickleCardDark,
     onSurface = PickleInkDark,
-    surfaceVariant = Color(0xFF26311E),
+    surfaceVariant = PickleSurfaceVariantDark,
     onSurfaceVariant = PickleInkSoftDark,
-    outline = Color(0xFF3A4631)
+    outline = PickleOutlineDark
 )
 
 private val LightColorScheme = lightColorScheme(
     primary = PickleGreen,
-    onPrimary = Color.White,
+    onPrimary = PickleOnPrimary,
     primaryContainer = PickleGreenLight,
-    onPrimaryContainer = PickleGreenDark,
+    onPrimaryContainer = PickleOnPrimaryContainer,
     secondary = PickleSun,
-    onSecondary = PickleInk,
+    onSecondary = PickleOnSecondary,
     tertiary = PickleCoral,
-    onTertiary = Color.White,
-    error = Color(0xFFA8271C),
-    onError = Color.White,
+    onTertiary = PickleOnTertiary,
+    error = PickleError,
+    onError = PickleOnError,
     background = PickleCream,
     onBackground = PickleInk,
     surface = PickleCard,
     onSurface = PickleInk,
-    surfaceVariant = Color(0xFFF1F6EA),
+    surfaceVariant = PickleSurfaceVariant,
     onSurfaceVariant = PickleInkSoft,
-    outline = Color(0xFFC9D6BC)
+    outline = PickleOutline
 )
 
 private val PickleShapes = Shapes(
@@ -63,10 +65,17 @@ fun PickleTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
+    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+        colorScheme = colorScheme,
         shapes = PickleShapes,
-        typography = Typography,
-        content = content
-    )
+        typography = Typography
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = colorScheme.background,
+            contentColor = colorScheme.onBackground,
+            content = content
+        )
+    }
 }
