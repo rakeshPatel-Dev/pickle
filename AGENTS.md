@@ -11,6 +11,7 @@ Private Android messaging + meal-coordination app for max 5 users. Product spec:
 - **min/target SDK:** 26 / 37, Java 17, universal APK (no ABI splits)
 - **Supabase client engine:** must use `OkHttp.create()` (`ktor-client-okhttp`); the Android engine lacks WebSocket support so Realtime fails silently with it. Public tables use `REPLICA IDENTITY FULL` for Realtime UPDATE events under RLS.
 - **Background notifications:** `PickleRealtimeService` foreground service (`specialUse`) listening to Supabase Realtime; `PickleFirebaseService` handles FCM data messages if a sender is later deployed (no Edge Functions currently deployed).
+- Chat Realtime uses the private topic `conversation:<id>`; typing indicators are Broadcast payloads (`TypingEvent`), never DB rows. RLS on `realtime.messages` is required (`20261221060000_realtime_private_channels.sql`) — without it the channel join fails for a member.
 
 ## Commands
 ```bash
