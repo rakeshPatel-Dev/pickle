@@ -24,7 +24,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -42,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.pickle.app.ui.components.PickleAvatar
-import com.pickle.app.ui.theme.PickleCoral
+import com.pickle.app.ui.theme.PickleDanger
 import com.pickle.app.ui.theme.PickleGreen
 
 @Composable
@@ -154,19 +153,23 @@ fun ProfileScreen(
             }
 
             Spacer(Modifier.height(22.dp))
-            OutlinedButton(
+            Button(
                 onClick = { viewModel.logout() },
                 shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PickleDanger,
+                    contentColor = androidx.compose.ui.graphics.Color.White
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
                     Icons.Filled.Logout,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
+                    tint = androidx.compose.ui.graphics.Color.White,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("Log out", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Log out", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
             Spacer(Modifier.height(20.dp))
         }

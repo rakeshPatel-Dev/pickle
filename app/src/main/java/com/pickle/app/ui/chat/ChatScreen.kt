@@ -89,6 +89,7 @@ import com.pickle.app.ui.components.responseText
 import com.pickle.app.ui.theme.PickleCoral
 import com.pickle.app.ui.theme.PickleGreen
 import com.pickle.app.ui.theme.PickleInk
+import com.pickle.app.ui.theme.PickleDanger
 import com.pickle.app.ui.theme.PickleLilac
 import com.pickle.app.ui.theme.PickleSky
 import com.pickle.app.ui.theme.PickleSun
@@ -290,7 +291,7 @@ fun ChatScreen(
             Spacer(Modifier.height(8.dp))
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
+                color = PickleDanger,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
@@ -303,13 +304,13 @@ fun ChatScreen(
                     Icon(
                         Icons.Filled.Delete,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
+                        tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
                         "Delete message",
-                        color = MaterialTheme.colorScheme.error,
+                        color = Color.White,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -348,9 +349,9 @@ fun ChatScreen(
             onDismiss = { deleteTarget = null },
             title = "Delete message?",
             icon = Icons.Filled.Delete,
-            iconTint = MaterialTheme.colorScheme.error,
+            iconTint = PickleDanger,
             confirmText = "Delete",
-            confirmColor = MaterialTheme.colorScheme.error,
+            confirmColor = PickleDanger,
             onConfirm = {
                 viewModel.deleteMessage(target.id)
                 deleteTarget = null
@@ -460,7 +461,13 @@ private fun MessageBubble(
         )
         val bubbleModifier = Modifier
             .clip(bubbleShape)
-            .background(if (isMine) PickleGreen else MaterialTheme.colorScheme.surface)
+            .background(
+                when {
+                    deleted -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    isMine -> PickleGreen
+                    else -> MaterialTheme.colorScheme.surface
+                }
+            )
             .let { base ->
                 if (onLongPress != null) {
                     base.combinedClickable(onClick = {}, onLongClick = onLongPress)
@@ -471,8 +478,7 @@ private fun MessageBubble(
             Text(
                 text = if (deleted) "This message was deleted" else message.body,
                 color = when {
-                    deleted && isMine -> Color.White.copy(alpha = 0.75f)
-                    deleted -> MaterialTheme.colorScheme.onSurfaceVariant
+                    deleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                     isMine -> Color.White
                     else -> MaterialTheme.colorScheme.onSurface
                 },
@@ -484,7 +490,7 @@ private fun MessageBubble(
         Text(
             text = formatClock(parseTimestamp(message.createdAt)) + if (edited) " · edited" else "",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (deleted) 0.55f else 1f),
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
@@ -789,13 +795,16 @@ private fun GroupInfoDialog(
                         fontWeight = FontWeight.SemiBold
                     )
                     if (member.id != state.myId) {
-                        TextButton(onClick = { onRemove(member.id) }) {
-                            Text(
-                                "Remove",
-                                color = MaterialTheme.colorScheme.error,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
+                        Button(
+                            onClick = { onRemove(member.id) },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PickleDanger,
+                                contentColor = Color.White
                             )
+                        ) {
+                            Text("Remove", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -821,24 +830,23 @@ private fun GroupInfoDialog(
                 }
             }
             Spacer(Modifier.height(18.dp))
-            OutlinedButton(
+            Button(
                 onClick = onLeave,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PickleDanger,
+                    contentColor = Color.White
+                )
             ) {
                 Icon(
                     Icons.Filled.Logout,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
+                    tint = Color.White,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
-                Text(
-                    "Leave group",
-                    color = MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.Bold
-                )
+                Text("Leave group", fontWeight = FontWeight.Bold)
             }
         }
     }
