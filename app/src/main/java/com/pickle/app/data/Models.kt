@@ -95,6 +95,12 @@ data class TypingEvent(
 )
 
 @Serializable
+data class ReadReceiptEvent(
+    @SerialName("user_id") val userId: String,
+    @SerialName("read_at") val readAt: Long
+)
+
+@Serializable
 data class SignUpRequest(
     val email: String,
     val password: String,

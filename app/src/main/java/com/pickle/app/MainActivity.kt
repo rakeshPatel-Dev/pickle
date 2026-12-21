@@ -14,11 +14,14 @@ import com.pickle.app.ui.PickleApp
 import com.pickle.app.ui.theme.PickleTheme
 import com.pickle.app.util.ActiveChat
 import com.pickle.app.util.AppPreferences
+import com.pickle.app.util.PresenceManager
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    @Inject lateinit var presenceManager: PresenceManager
     private val openConversationId = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,10 +55,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         ActiveChat.appVisible = true
+        presenceManager.setAppVisible(true)
     }
 
     override fun onStop() {
         super.onStop()
         ActiveChat.appVisible = false
+        presenceManager.setAppVisible(false)
     }
 }

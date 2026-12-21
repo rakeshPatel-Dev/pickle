@@ -11,6 +11,7 @@ import java.util.Locale
 const val MESSAGE_GROUP_WINDOW_MS = 2 * 60_000L
 const val MESSAGE_EDIT_WINDOW_MS = 2 * 60_000L
 const val TYPING_TIMEOUT_MS = 4_000L
+const val ONLINE_WINDOW_MS = 2 * 60_000L
 
 // Others seen typing within the timeout, most recent first.
 fun activeTypers(typing: Map<String, Long>, nowMillis: Long): List<String> =
@@ -80,6 +81,11 @@ fun formatRemaining(expiresAtMillis: Long, nowMillis: Long): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return if (minutes > 0) "${minutes}m ${seconds}s left" else "${seconds}s left"
+}
+
+fun isRecentlyActive(lastActiveIso: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
+    val ms = parseTimestamp(lastActiveIso)
+    return ms > 0L && nowMillis >= ms && nowMillis - ms <= ONLINE_WINDOW_MS
 }
 
 fun formatTimeAgo(lastActiveIso: String): String {
