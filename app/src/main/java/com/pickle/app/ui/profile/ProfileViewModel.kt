@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pickle.app.data.AuthRepository
 import com.pickle.app.data.Profile
+import com.pickle.app.util.PresenceManager
 import com.pickle.app.util.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,7 @@ import javax.inject.Inject
 data class ProfileUiState(
     val loading: Boolean = true,
     val profile: Profile? = null,
+    val allProfiles: List<Profile> = emptyList(),
     val saving: Boolean = false,
     val savedMessage: String? = null,
     val error: String? = null,
@@ -26,19 +28,32 @@ data class ProfileUiState(
 
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    presenceManager: PresenceManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ProfileUiState())
     val state: StateFlow<ProfileUiState> = _state.asStateFlow()
+    val onlineUsers: StateFlow<Set<String>> = presenceManager.onlineUsers
 
     init {
         val myId = authRepository.currentUserId()
         if (myId != null) {
             viewModelScope.launch {
+                val allProfiles = runCatching { authRepository.fetchProfiles() }.getOrDefault(emptyList())
                 runCatching { authRepository.fetchProfile(myId) }
-                    .onSuccess { p -> _state.update { it.copy(loading = false, profile = p) } }
-                    .onFailure { e -> _state.update { it.copy(loading = false, error = friendlyError(e, "Could not load profile")) } }
+                    .onSuccess { p ->
+                        _state.update { it.copy(loading = false, profile = p, allProfiles = allProfiles) }
+                    }
+                    .onFailure { e ->
+                        _state.update {
+                            it.copy(
+                                loading = false,
+                                allProfiles = allProfiles,
+                                error = friendlyError(e, "Could not load profile")
+                            )
+                        }
+                    }
             }
         } else {
             _state.update { it.copy(loading = false) }

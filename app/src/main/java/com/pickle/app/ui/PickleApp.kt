@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
@@ -56,14 +56,14 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.pickle.app.BuildConfig
 import com.pickle.app.R
+import com.pickle.app.notifications.NotificationHelper
 import com.pickle.app.notifications.PickleRealtimeService
 import com.pickle.app.ui.auth.AuthScreen
 import com.pickle.app.ui.chat.ChatScreen
 import com.pickle.app.ui.components.PickleDialog
 import com.pickle.app.ui.home.HomeScreen
-import com.pickle.app.ui.profile.ProfileScreen
 import com.pickle.app.ui.theme.PickleGreen
-import com.pickle.app.ui.theme.PickleGreenLight
+import com.pickle.app.ui.theme.PickleOnAccent
 import com.pickle.app.util.AppUpdater
 import com.pickle.app.util.rememberReducedMotion
 import io.github.jan.supabase.auth.status.SessionStatus
@@ -140,8 +140,7 @@ fun PickleApp(
             NavHost(navController = navController, startDestination = "home") {
                 composable("home") {
                     HomeScreen(
-                        onOpenChat = { id -> navController.navigate("chat/$id") },
-                        onOpenProfile = { navController.navigate("profile") }
+                        onOpenChat = { id -> navController.navigate("chat/$id") }
                     )
                 }
                 composable(
@@ -150,12 +149,10 @@ fun PickleApp(
                 ) {
                     ChatScreen(onBack = { navController.popBackStack() })
                 }
-                composable("profile") {
-                    ProfileScreen(onBack = { navController.popBackStack() })
-                }
             }
             LaunchedEffect(openConversationId) {
                 if (!openConversationId.isNullOrBlank()) {
+                    NotificationHelper.clearConversation(openConversationId)
                     navController.navigate("chat/$openConversationId")
                     onOpenHandled()
                 }
@@ -246,26 +243,34 @@ private fun Splash() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(PickleGreen, PickleGreenLight))),
+            .background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Image(
-            painter = painterResource(R.drawable.pickle_logo),
-            contentDescription = "Pickle logo",
+        Box(
             modifier = Modifier
-                .size(86.dp)
+                .size(76.dp)
                 .graphicsLayer {
+                    rotationZ = -6f
                     scaleX = logoScale
                     scaleY = logoScale
                 }
-                .clip(RoundedCornerShape(26.dp))
-        )
+                .clip(RoundedCornerShape(24.dp))
+                .background(PickleOnAccent),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(R.drawable.pickle_logo),
+                contentDescription = "Pickle logo",
+                modifier = Modifier.size(60.dp)
+            )
+        }
+        Spacer(Modifier.height(14.dp))
         Text(
             text = "Pickle",
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onBackground,
             fontSize = 30.sp,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.ExtraBold,
             style = MaterialTheme.typography.headlineMedium
         )
     }

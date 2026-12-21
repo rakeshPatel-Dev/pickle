@@ -1,35 +1,23 @@
 package com.pickle.app.ui.auth
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,23 +28,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.pickle.app.R
 import com.pickle.app.ui.components.OfflineBanner
-import com.pickle.app.ui.theme.PickleGreen
+import com.pickle.app.ui.components.PickleButton
+import com.pickle.app.ui.components.PickleField
+import com.pickle.app.ui.components.PickleSegmented
+import com.pickle.app.ui.theme.PickleOnAccent
 import com.pickle.app.util.rememberIsOnline
-import com.pickle.app.util.rememberReducedMotion
-import com.pickle.app.ui.theme.PickleGreenDark
-import com.pickle.app.ui.theme.PickleGreenLight
 
 @Composable
 fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
@@ -65,224 +50,141 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
     var displayName by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var inviteCode by rememberSaveable { mutableStateOf("") }
-    val reducedMotion = rememberReducedMotion()
     val isOnline = rememberIsOnline()
-    val logoAngle = if (reducedMotion) 0f else {
-        val transition = rememberInfiniteTransition(label = "logo_sway")
-        val angle by transition.animateFloat(
-            initialValue = -3f,
-            targetValue = 3f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1600),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "angle"
-        )
-        angle
-    }
+    val joining = state.isRegister
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(PickleGreenLight, MaterialTheme.colorScheme.background)
-                )
-            )
+            .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 22.dp)
     ) {
+        if (!isOnline) {
+            OfflineBanner(
+                text = "You're offline. Connect to log in or join.",
+                modifier = Modifier.clip(RoundedCornerShape(16.dp))
+            )
+            Spacer(Modifier.height(14.dp))
+        }
+
+        val logoShape = RoundedCornerShape(18.dp)
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 36.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .size(56.dp)
+                .graphicsLayer { rotationZ = -6f }
+                .clip(logoShape)
+                .background(PickleOnAccent)
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), logoShape),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
         ) {
-            if (!isOnline) {
-                OfflineBanner(
-                    text = "You're offline. Connect to log in or join.",
-                    modifier = Modifier.clip(RoundedCornerShape(16.dp))
-                )
-                Spacer(Modifier.height(14.dp))
-            }
-            Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .clip(RoundedCornerShape(32.dp))
-                    .background(Color.White),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.pickle_logo),
-                    contentDescription = "Pickle logo",
-                    modifier = Modifier
-                        .size(72.dp)
-                        .graphicsLayer { rotationZ = logoAngle }
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = "Pickle",
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Black,
-                color = PickleGreenDark
+            Image(
+                painter = painterResource(R.drawable.pickle_logo),
+                contentDescription = "Pickle logo",
+                modifier = Modifier.size(44.dp)
             )
-            Text(
-                text = "Round up the crew for chai, meals and plans.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text = if (joining) "Join the jar" else "Welcome back",
+            style = MaterialTheme.typography.headlineMedium,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = if (joining) "You need an invite code to get in." else "Your people are waiting.",
+            style = MaterialTheme.typography.bodyMedium,
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(18.dp))
+
+        PickleSegmented(
+            options = listOf("Log in", "Join"),
+            selectedIndex = if (joining) 1 else 0,
+            onSelect = { index ->
+                val shouldBeRegister = index == 1
+                if (shouldBeRegister != state.isRegister) viewModel.toggleMode()
+            }
+        )
+        Spacer(Modifier.height(18.dp))
+
+        PickleField(
+            label = "Username",
+            value = username,
+            onValueChange = { username = it.filter { c -> c.isLetterOrDigit() || c == '_' }.lowercase() },
+            placeholder = if (joining) "pick a username" else "maya_k",
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (joining) {
+            Spacer(Modifier.height(12.dp))
+            PickleField(
+                label = "Display name",
+                value = displayName,
+                onValueChange = { displayName = it },
+                placeholder = "Maya",
+                modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(26.dp))
+        }
+        Spacer(Modifier.height(12.dp))
+        PickleField(
+            label = "Password",
+            value = password,
+            onValueChange = { password = it },
+            placeholder = "••••••••",
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (joining) {
+            Spacer(Modifier.height(12.dp))
+            PickleField(
+                label = "Invite code",
+                value = inviteCode,
+                onValueChange = { inviteCode = it },
+                placeholder = "PKL-7X2Q",
+                dashed = true,
+                letterSpacing = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(4.dp)
-                    ) {
-                        ModeTab(
-                            text = "Log in",
-                            selected = !state.isRegister,
-                            modifier = Modifier.weight(1f),
-                            onClick = { if (state.isRegister) viewModel.toggleMode() }
-                        )
-                        ModeTab(
-                            text = "Join",
-                            selected = state.isRegister,
-                            modifier = Modifier.weight(1f),
-                            onClick = { if (!state.isRegister) viewModel.toggleMode() }
-                        )
-                    }
-                    Spacer(Modifier.height(18.dp))
+        if (state.error != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = state.error ?: "",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+        }
 
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it.filter { c -> c.isLetterOrDigit() || c == '_' }.lowercase() },
-                        label = { Text("Username") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                    if (state.isRegister) {
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = displayName,
-                            onValueChange = { displayName = it },
-                            label = { Text("Display name") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("Password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                    if (state.isRegister) {
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = inviteCode,
-                            onValueChange = { inviteCode = it },
-                            label = { Text("Invite code") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp)
-                        )
-                    }
-
-                    if (state.error != null) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = state.error ?: "",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-                    Button(
-                        onClick = {
-                            if (state.isRegister) {
-                                viewModel.register(username, displayName, password, inviteCode)
-                            } else {
-                                viewModel.login(username, password)
-                            }
-                        },
-                        enabled = !state.loading && isOnline,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PickleGreen,
-                            contentColor = Color.White
-                        )
-                    ) {
-                        if (state.loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = Color.White,
-                                strokeWidth = 2.5.dp
-                            )
-                        } else {
-                            Text(
-                                text = if (state.isRegister) "Join the crew" else "Let's go",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+        Spacer(Modifier.height(20.dp))
+        PickleButton(
+            text = if (joining) "Join Pickle" else "Log in",
+            onClick = {
+                if (joining) {
+                    viewModel.register(username, displayName, password, inviteCode)
+                } else {
+                    viewModel.login(username, password)
                 }
-            }
+            },
+            enabled = isOnline,
+            loading = state.loading,
+            loadingText = if (joining) "Joining…" else "Logging in…"
+        )
 
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.Center) {
-                Text(
-                    text = "For you and 4 friends",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModeTab(
-    text: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = text,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            text = "For you and 4 friends",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
     }
 }

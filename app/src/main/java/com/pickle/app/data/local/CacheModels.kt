@@ -8,6 +8,7 @@ import com.pickle.app.data.MealInvitation
 import com.pickle.app.data.Message
 import com.pickle.app.data.Profile
 import com.pickle.app.ui.home.ConversationSummary
+import com.pickle.app.ui.home.MealPlan
 import kotlinx.serialization.Serializable
 
 @Entity(tableName = "snapshots")
@@ -31,7 +32,8 @@ data class OutboxEntity(
 data class HomeCache(
     val profile: Profile?,
     val friends: List<Profile>,
-    val summaries: List<ConversationSummary>
+    val summaries: List<ConversationSummary>,
+    val meals: List<MealPlan> = emptyList()
 )
 
 @Serializable

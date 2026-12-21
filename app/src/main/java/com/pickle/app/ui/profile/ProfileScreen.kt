@@ -1,8 +1,6 @@
 package com.pickle.app.ui.profile
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,26 +8,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Logout
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,14 +35,22 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.pickle.app.BuildConfig
 import com.pickle.app.ui.components.OfflineBanner
 import com.pickle.app.ui.components.PickleAvatar
+import com.pickle.app.ui.components.PickleButton
+import com.pickle.app.ui.components.PickleDangerAction
+import com.pickle.app.ui.components.PickleDialog
+import com.pickle.app.ui.components.PickleField
+import com.pickle.app.ui.components.PickleRowDivider
+import com.pickle.app.ui.components.PickleSectionTitle
+import com.pickle.app.ui.components.PickleSegmented
+import com.pickle.app.ui.components.PickleToggle
+import com.pickle.app.ui.components.userColorFor
 import com.pickle.app.ui.theme.PickleDanger
-import com.pickle.app.ui.theme.PickleGreen
 import com.pickle.app.util.AppPreferences
 import com.pickle.app.util.rememberIsOnline
 
 @Composable
 fun ProfileScreen(
-    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -68,270 +61,250 @@ fun ProfileScreen(
     var name by remember(state.profile?.id) { mutableStateOf(state.profile?.displayName ?: "") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.profile?.displayName) {
         state.profile?.displayName?.let { name = it }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-                Text("Your profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-            }
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (!isOnline) {
-                OfflineBanner(
-                    text = "You're offline. Profile edits will sync when you reconnect.",
-                    modifier = Modifier.clip(RoundedCornerShape(16.dp))
-                )
-                Spacer(Modifier.height(14.dp))
-            }
-            PickleAvatar(name = state.profile?.displayName ?: "?", size = 86.dp)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "@${state.profile?.username ?: ""}",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(22.dp))
+    val themeKeys = listOf("system", "light", "dark")
+    val themeIndex = themeKeys.indexOf(themeMode).coerceAtLeast(0)
 
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("Display name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (state.savedMessage != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(state.savedMessage ?: "", color = PickleGreen, fontWeight = FontWeight.Bold)
-                    }
-                    if (state.error != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(state.error ?: "", color = MaterialTheme.colorScheme.error)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = { viewModel.updateDisplayName(name) },
-                        enabled = !state.saving && isOnline,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PickleGreen,
-                            contentColor = androidx.compose.ui.graphics.Color.White
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (state.saving) "Saving…" else "Save name", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text("Appearance", fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(4.dp)
-                    ) {
-                        listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (key, label) ->
-                            PreferencePill(
-                                text = label,
-                                selected = themeMode == key,
-                                modifier = Modifier.weight(1f),
-                                onClick = { AppPreferences.setThemeMode(key) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text("Notifications", fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Messages", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        Switch(
-                            checked = notifyMessages,
-                            onCheckedChange = { AppPreferences.setNotifyMessages(it) }
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Meal & tea plans", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        Switch(
-                            checked = notifyPlans,
-                            onCheckedChange = { AppPreferences.setNotifyPlans(it) }
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text("Change password", fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("New password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = confirmPassword,
-                        onValueChange = { confirmPassword = it },
-                        label = { Text("Confirm password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (state.passwordMessage != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(state.passwordMessage ?: "", color = PickleGreen, fontWeight = FontWeight.Bold)
-                    }
-                    if (state.passwordError != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(state.passwordError ?: "", color = MaterialTheme.colorScheme.error)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = {
-                            viewModel.changePassword(password, confirmPassword)
-                        },
-                        enabled = !state.passwordSaving && isOnline && password.isNotBlank(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PickleGreen,
-                            contentColor = androidx.compose.ui.graphics.Color.White
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (state.passwordSaving) "Updating…" else "Update password", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Invite code", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text("PICKLE2026", fontWeight = FontWeight.Black, color = PickleGreen)
-                    }
-                    Text(
-                        text = "Send this to your friends so they can join.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row {
-                        Text("Version", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text("Pickle ${BuildConfig.VERSION_NAME}")
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(22.dp))
-            Button(
-                onClick = { viewModel.logout() },
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = PickleDanger,
-                    contentColor = androidx.compose.ui.graphics.Color.White
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    Icons.Filled.Logout,
-                    contentDescription = null,
-                    tint = androidx.compose.ui.graphics.Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("Log out", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            }
-            Spacer(Modifier.height(20.dp))
-        }
-    }
-}
-
-@Composable
-private fun PreferencePill(
-    text: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    androidx.compose.foundation.layout.Box(
+    Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable { onClick() }
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(top = 16.dp, bottom = 28.dp)
     ) {
         Text(
-            text = text,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            text = "Settings",
+            style = MaterialTheme.typography.headlineMedium,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.ExtraBold
         )
+        Spacer(Modifier.height(16.dp))
+
+        if (!isOnline) {
+            OfflineBanner(
+                text = "You're offline. Profile edits will sync when you reconnect.",
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .padding(bottom = 14.dp)
+            )
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            val allUserIds = (state.allProfiles.map { it.id } + listOfNotNull(state.profile?.id)).distinct()
+            PickleAvatar(
+                name = state.profile?.displayName ?: "?",
+                size = 76.dp,
+                online = isOnline,
+                color = userColorFor(state.profile?.id ?: "", allUserIds)
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = state.profile?.displayName ?: "",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "@${state.profile?.username ?: ""}",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Spacer(Modifier.height(22.dp))
+        PickleSectionTitle("Profile")
+        Spacer(Modifier.height(8.dp))
+        PickleField(
+            label = "Display name",
+            value = name,
+            onValueChange = { name = it },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (state.savedMessage != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = state.savedMessage ?: "",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (state.error != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(state.error ?: "", color = MaterialTheme.colorScheme.error)
+        }
+        Spacer(Modifier.height(10.dp))
+        PickleButton(
+            text = "Save name",
+            onClick = { viewModel.updateDisplayName(name) },
+            enabled = isOnline,
+            loading = state.saving,
+            loadingText = "Saving…"
+        )
+
+        Spacer(Modifier.height(22.dp))
+        PickleRowDivider()
+        Spacer(Modifier.height(18.dp))
+        PickleSectionTitle("Appearance")
+        Spacer(Modifier.height(8.dp))
+        PickleSegmented(
+            options = listOf("System", "Light", "Dark"),
+            selectedIndex = themeIndex,
+            onSelect = { AppPreferences.setThemeMode(themeKeys[it]) }
+        )
+
+        Spacer(Modifier.height(22.dp))
+        PickleRowDivider()
+        Spacer(Modifier.height(18.dp))
+        PickleSectionTitle("Notifications")
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Messages", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            PickleToggle(
+                checked = notifyMessages,
+                onCheckedChange = { AppPreferences.setNotifyMessages(it) }
+            )
+        }
+        PickleRowDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Meal & tea plans",
+                modifier = Modifier.weight(1f),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp
+            )
+            PickleToggle(
+                checked = notifyPlans,
+                onCheckedChange = { AppPreferences.setNotifyPlans(it) }
+            )
+        }
+        PickleRowDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Invite code", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(
+                "PICKLE2026",
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Text(
+            text = "Send this to your friends so they can join.",
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(Modifier.height(22.dp))
+        PickleRowDivider()
+        Spacer(Modifier.height(18.dp))
+        PickleSectionTitle("Change password")
+        Spacer(Modifier.height(8.dp))
+        PickleField(
+            label = "New password",
+            value = password,
+            onValueChange = { password = it },
+            placeholder = "••••••••",
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(10.dp))
+        PickleField(
+            label = "Confirm password",
+            value = confirmPassword,
+            onValueChange = { confirmPassword = it },
+            placeholder = "••••••••",
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (state.passwordMessage != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = state.passwordMessage ?: "",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (state.passwordError != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(state.passwordError ?: "", color = MaterialTheme.colorScheme.error)
+        }
+        Spacer(Modifier.height(10.dp))
+        PickleButton(
+            text = "Update password",
+            onClick = { viewModel.changePassword(password, confirmPassword) },
+            enabled = isOnline && password.isNotBlank(),
+            loading = state.passwordSaving,
+            loadingText = "Updating…"
+        )
+
+        Spacer(Modifier.height(22.dp))
+        PickleRowDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Version", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(
+                text = "Pickle ${BuildConfig.VERSION_NAME}",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        PickleRowDivider()
+        Spacer(Modifier.height(8.dp))
+        PickleDangerAction(
+            text = "Log out",
+            icon = Icons.AutoMirrored.Filled.Logout,
+            onClick = { showLogoutConfirm = true }
+        )
+    }
+
+    if (showLogoutConfirm) {
+        PickleDialog(
+            onDismiss = { showLogoutConfirm = false },
+            title = "Log out?",
+            icon = Icons.AutoMirrored.Filled.Logout,
+            iconTint = PickleDanger,
+            confirmText = "Log out",
+            confirmColor = PickleDanger,
+            onConfirm = {
+                showLogoutConfirm = false
+                viewModel.logout()
+            },
+            dismissText = "Cancel"
+        ) {
+            Text(
+                text = "You'll need to log back in to see your chats and plans.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
     }
 }

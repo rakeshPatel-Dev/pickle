@@ -5,10 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.pickle.app.data.AuthRepository
 import com.pickle.app.data.ChatRepository
 import com.pickle.app.data.Conversation
+import com.pickle.app.data.InvitationResponse
+import com.pickle.app.data.MealInvitation
 import com.pickle.app.data.Profile
 import com.pickle.app.data.local.HomeCache
 import com.pickle.app.data.local.OfflineCache
 import com.pickle.app.data.local.OutboxManager
+import com.pickle.app.util.PresenceManager
 import com.pickle.app.util.friendlyError
 import com.pickle.app.util.isOfflineError
 import com.pickle.app.util.parseTimestamp
@@ -39,7 +42,16 @@ data class ConversationSummary(
     val lastTimestamp: Long,
     val memberCount: Int,
     val isGroup: Boolean,
-    val unreadCount: Int = 0
+    val unreadCount: Int = 0,
+    val otherUserId: String? = null
+)
+
+@Serializable
+data class MealPlan(
+    val invitation: MealInvitation,
+    val conversationTitle: String,
+    val senderName: String,
+    val responses: List<InvitationResponse> = emptyList()
 )
 
 data class HomeUiState(
@@ -47,6 +59,7 @@ data class HomeUiState(
     val profile: Profile? = null,
     val friends: List<Profile> = emptyList(),
     val summaries: List<ConversationSummary> = emptyList(),
+    val meals: List<MealPlan> = emptyList(),
     val error: String? = null
 )
 
@@ -56,11 +69,13 @@ class HomeViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
     private val supabase: SupabaseClient,
     private val offlineCache: OfflineCache,
-    private val outbox: OutboxManager
+    private val outbox: OutboxManager,
+    presenceManager: PresenceManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
+    val onlineUsers: StateFlow<Set<String>> = presenceManager.onlineUsers
     private var channelId: String? = null
 
     init {
@@ -122,9 +137,27 @@ class HomeViewModel @Inject constructor(
                         lastTimestamp = ts,
                         memberCount = memberIds.size,
                         isGroup = conv.type == "group",
-                        unreadCount = unreadCount
+                        unreadCount = unreadCount,
+                        otherUserId = other?.id
                     )
                 }.sortedByDescending { it.lastTimestamp }
+
+                val nowMs = System.currentTimeMillis()
+                val titleById = summaries.associate { it.conversation.id to it.title }
+                val activeInvites = chatRepository.fetchInvitationsFor(conversations.map { it.id })
+                    .filter { parseTimestamp(it.expiresAt) > nowMs }
+                val inviteResponses = chatRepository.fetchResponses(activeInvites.map { it.id })
+                    .groupBy { it.invitationId }
+                val meals = activeInvites
+                    .sortedByDescending { parseTimestamp(it.createdAt) }
+                    .map { inv ->
+                        MealPlan(
+                            invitation = inv,
+                            conversationTitle = titleById[inv.conversationId] ?: "Chat",
+                            senderName = profileMap[inv.senderId]?.displayName ?: "Someone",
+                            responses = inviteResponses[inv.id].orEmpty()
+                        )
+                    }
 
                 authRepository.touchLastActive(myId)
                 val friends = profiles.filter { p -> p.id != myId }
@@ -134,10 +167,11 @@ class HomeViewModel @Inject constructor(
                         profile = profile,
                         friends = friends,
                         summaries = summaries,
+                        meals = meals,
                         error = null
                     )
                 }
-                offlineCache.saveHome(HomeCache(profile, friends, summaries))
+                offlineCache.saveHome(HomeCache(profile, friends, summaries, meals))
             }.onFailure { e ->
                 val cached = offlineCache.loadHome()
                 if (cached != null) {
@@ -147,6 +181,7 @@ class HomeViewModel @Inject constructor(
                             profile = cached.profile,
                             friends = cached.friends,
                             summaries = cached.summaries,
+                            meals = cached.meals,
                             error = if (isOfflineError(e)) null else friendlyError(e, "Could not load chats")
                         )
                     }
@@ -189,11 +224,13 @@ class HomeViewModel @Inject constructor(
                 val channel = supabase.channel(channelId!!)
                 val messages = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "messages" }
                 val invitations = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "meal_invitations" }
+                val responses = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "invitation_responses" }
                 val members = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "conversation_members" }
                 val conversations = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "conversations" }
                 coroutineScope {
                     launch(start = CoroutineStart.UNDISPATCHED) { messages.collect { reload() } }
                     launch(start = CoroutineStart.UNDISPATCHED) { invitations.collect { reload() } }
+                    launch(start = CoroutineStart.UNDISPATCHED) { responses.collect { reload() } }
                     launch(start = CoroutineStart.UNDISPATCHED) { members.collect { reload() } }
                     launch(start = CoroutineStart.UNDISPATCHED) { conversations.collect { reload() } }
                     channel.subscribe(blockUntilSubscribed = true)
