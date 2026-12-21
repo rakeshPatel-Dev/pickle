@@ -145,6 +145,7 @@ import com.pickle.app.util.isWithinEditWindow
 import com.pickle.app.util.parseTimestamp
 import com.pickle.app.util.readByOthers
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 private sealed interface ChatItem {
     val ts: Long
@@ -704,7 +705,11 @@ private fun MessageBubble(
     val swipeThreshold = with(density) { 56.dp.toPx() }
     val swipeLimit = with(density) { 80.dp.toPx() }
     val dragState = rememberDraggableState { delta ->
-        swipeOffset = (swipeOffset + delta * 0.6f).coerceIn(0f, swipeLimit)
+        swipeOffset = if (isMine) {
+            (swipeOffset + delta * 0.6f).coerceIn(-swipeLimit, 0f)
+        } else {
+            (swipeOffset + delta * 0.6f).coerceIn(0f, swipeLimit)
+        }
     }
     Column(
         modifier = Modifier
@@ -740,10 +745,10 @@ private fun MessageBubble(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 10.dp)
+                        .align(if (isMine) Alignment.CenterEnd else Alignment.CenterStart)
+                        .padding(start = if (isMine) 0.dp else 10.dp, end = if (isMine) 10.dp else 0.dp)
                         .size(18.dp)
-                        .alpha((swipeOffset / swipeThreshold).coerceIn(0f, 1f))
+                        .alpha((abs(swipeOffset) / swipeThreshold).coerceIn(0f, 1f))
                 )
             }
             val bubbleModifier = Modifier
@@ -754,7 +759,11 @@ private fun MessageBubble(
                             state = dragState,
                             orientation = Orientation.Horizontal,
                             onDragStopped = {
-                                val triggered = swipeOffset >= swipeThreshold
+                                val triggered = if (isMine) {
+                                    swipeOffset <= -swipeThreshold
+                                } else {
+                                    swipeOffset >= swipeThreshold
+                                }
                                 if (triggered) {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onSwipeReply()
