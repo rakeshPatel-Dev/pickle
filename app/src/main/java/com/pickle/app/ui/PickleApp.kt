@@ -124,7 +124,7 @@ private fun Splash() {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Image(
-            painter = painterResource(R.mipmap.ic_launcher),
+            painter = painterResource(R.drawable.pickle_logo),
             contentDescription = "Pickle logo",
             modifier = Modifier
                 .size(86.dp)

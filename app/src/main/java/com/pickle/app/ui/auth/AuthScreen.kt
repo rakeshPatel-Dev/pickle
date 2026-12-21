@@ -81,7 +81,7 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(R.mipmap.ic_launcher),
+                    painter = painterResource(R.drawable.pickle_logo),
                     contentDescription = "Pickle logo",
                     modifier = Modifier.size(72.dp)
                 )

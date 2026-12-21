@@ -3,6 +3,7 @@ package com.pickle.app.notifications
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.graphics.BitmapFactory
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -43,6 +44,9 @@ object NotificationHelper {
         manager.createNotificationChannels(listOf(messages, invitations, service))
     }
 
+    private fun largeIcon(context: Context) =
+        BitmapFactory.decodeResource(context.resources, R.drawable.pickle_logo)
+
     private fun contentIntent(context: Context, conversationId: String?): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -59,6 +63,7 @@ object NotificationHelper {
     fun showMessage(context: Context, messageId: String, title: String, body: String, conversationId: String) {
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
+            .setLargeIcon(largeIcon(context))
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -71,6 +76,7 @@ object NotificationHelper {
     fun showInvitation(context: Context, invitationId: String, title: String, body: String, conversationId: String) {
         val notification = NotificationCompat.Builder(context, CHANNEL_INVITATIONS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setLargeIcon(largeIcon(context))
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
@@ -82,6 +88,7 @@ object NotificationHelper {
     fun showResponse(context: Context, key: String, title: String, body: String, conversationId: String) {
         val notification = NotificationCompat.Builder(context, CHANNEL_INVITATIONS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setLargeIcon(largeIcon(context))
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
@@ -98,6 +105,7 @@ object NotificationHelper {
         )
         return NotificationCompat.Builder(context, CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
+            .setLargeIcon(largeIcon(context))
             .setContentTitle("Pickle is listening")
             .setContentText("Meal plans and messages will ping you here.")
             .setOngoing(true)
