@@ -55,15 +55,37 @@ Registration is invitation-only and capped at 5 users — enforced by a trigger 
 
 No dashboard change needed: `mailer_autoconfirm` can stay off because the signup trigger marks users confirmed automatically (usernames are mapped to fake emails `username@pickle.local`; no real emails are sent).
 
-## 3. Firebase (optional future push)
+## 3. Firebase push (deployed)
 
-Already configured via `app/google-services.json` (ignored by git). The app registers its FCM token in `device_tokens` and handles data messages, but no push sender is deployed right now — notifications are delivered by the on-device realtime foreground service instead. Admin service-account key stays outside git.
+Already configured via `app/google-services.json` (ignored by git). The app registers its FCM token in `device_tokens` and handles data messages. The `send-push` Edge Function is deployed and triggered by Postgres (`supabase/migrations/20261221030000_push_notifications.sql`).
+
+Secrets (set in the Supabase project, never committed):
+- `FCM_SERVICE_ACCOUNT` — compact Firebase admin service-account JSON.
+- `PICKLE_PUSH_SECRET` — random shared secret also stored in `private.app_config` as `push_function_secret`.
+
+Function config is `verify_jwt = false`; it accepts only requests carrying `x-pickle-secret`. `supabase/migrations/20261221040000_service_role_grants.sql` gives the service role the table privileges the function needs. Admin service-account key stays outside git.
+
+```bash
+supabase link --project-ref bvurjoitvqnakixktkhv
+supabase secrets set --env-file <local-secrets-file> --project-ref bvurjoitvqnakixktkhv
+supabase functions deploy send-push --project-ref bvurjoitvqnakixktkhv --no-verify-jwt
+```
 
 ## 4. Build & install
 
 ```bash
 ./gradlew assembleRelease
 ```
+
+### Releases and auto-update
+
+The app checks the latest GitHub Release (`rakeshPatel-Dev/pickle`, configurable via `GITHUB_REPO`), compares the tag (`vX.Y.Z`) with `BuildConfig.VERSION_NAME`, downloads `pickle-release.apk`, and opens the Android installer. Android still asks the user once to allow installs from Pickle.
+
+Pushing a tag like `v0.2.0` runs `.github/workflows/release.yml`, builds the signed release, and publishes the APK asset. The workflow expects these GitHub Actions secrets:
+
+- `SUPABASE_URL`, `SUPABASE_ANON_KEY`
+- `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`
+- `GOOGLE_SERVICES_JSON_BASE64`
 
 - Signed, minified release APK: `app/build/outputs/apk/release/app-release.apk` (~2.9 MB).
 - Signing uses `pickle-release-key.jks` in the repo root (gitignored) and the `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` keys in `local.properties` (gitignored). Keep the keystore and passwords safe and backed up: future updates must be signed with the same key.

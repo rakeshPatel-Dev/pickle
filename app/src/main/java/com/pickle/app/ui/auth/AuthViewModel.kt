@@ -3,6 +3,7 @@ package com.pickle.app.ui.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pickle.app.data.AuthRepository
+import com.pickle.app.util.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,7 +40,7 @@ class AuthViewModel @Inject constructor(
             authRepository.login(username, password)
                 .onSuccess { _state.update { it.copy(loading = false) } }
                 .onFailure { e ->
-                    _state.update { it.copy(loading = false, error = e.message ?: "Login failed") }
+                    _state.update { it.copy(loading = false, error = friendlyError(e, "Login failed")) }
                 }
         }
     }
@@ -63,7 +64,7 @@ class AuthViewModel @Inject constructor(
             authRepository.register(clean, displayName, password, inviteCode)
                 .onSuccess { _state.update { it.copy(loading = false) } }
                 .onFailure { e ->
-                    _state.update { it.copy(loading = false, error = e.message ?: "Sign up failed") }
+                    _state.update { it.copy(loading = false, error = friendlyError(e, "Sign up failed")) }
                 }
         }
     }

@@ -20,6 +20,7 @@ import io.github.jan.supabase.realtime.decodeRecordOrNull
 import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -48,7 +49,7 @@ class PickleRealtimeService : Service() {
             return START_NOT_STICKY
         }
         if (channelId != null) return START_STICKY
-        channelId = "pickle-notify-$myId"
+        channelId = "pickle-notify-$myId-${System.nanoTime()}"
         scope.launch { listen(myId) }
         return START_STICKY
     }
@@ -73,9 +74,7 @@ class PickleRealtimeService : Service() {
         val invitationFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "meal_invitations" }
         val responseFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "invitation_responses" }
 
-        channel.subscribe()
-
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             messageFlow.collect { action ->
                 val msg = (action as? PostgresAction.Insert)?.decodeRecordOrNull<Message>() ?: return@collect
                 if (msg.senderId == myId || ActiveChat.isViewing(msg.conversationId)) return@collect
@@ -88,7 +87,7 @@ class PickleRealtimeService : Service() {
                 )
             }
         }
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             invitationFlow.collect { action ->
                 val inv = (action as? PostgresAction.Insert)?.decodeRecordOrNull<MealInvitation>() ?: return@collect
                 if (inv.senderId == myId) {
@@ -100,12 +99,12 @@ class PickleRealtimeService : Service() {
                     this@PickleRealtimeService,
                     inv.id,
                     nameOf(inv.senderId),
-                    "is heading for ${inv.mealType}. Tap to join.",
+                    "is up for ${inv.mealType}. Tap to join.",
                     inv.conversationId
                 )
             }
         }
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             responseFlow.collect { action ->
                 val resp = when (action) {
                     is PostgresAction.Insert -> action.decodeRecordOrNull<InvitationResponse>()
@@ -125,11 +124,15 @@ class PickleRealtimeService : Service() {
                 )
             }
         }
+        channel.subscribe(blockUntilSubscribed = true)
     }
 
     override fun onDestroy() {
+        // scope is cancelled below; removal needs its own scope to actually run.
         channelId?.let { id ->
-            scope.launch { runCatching { supabase.realtime.removeChannel(supabase.channel(id)) } }
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                runCatching { supabase.realtime.removeChannel(supabase.channel(id)) }
+            }
         }
         scope.cancel()
         super.onDestroy()

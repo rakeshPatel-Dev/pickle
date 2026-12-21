@@ -69,9 +69,33 @@ class ChatRepository @Inject constructor(
             }
             .decodeList()
 
-    suspend fun sendMessage(conversationId: String, senderId: String, body: String): Message =
+    suspend fun fetchUnreadCount(conversationId: String, myId: String, sinceIso: String): Int =
         supabase.from("messages")
-            .insert(MessageInsert(conversationId, senderId, body.trim())) {
+            .select {
+                filter {
+                    eq("conversation_id", conversationId)
+                    neq("sender_id", myId)
+                    if (sinceIso.isNotBlank()) gt("created_at", sinceIso)
+                }
+            }
+            .decodeList<Message>()
+            .count { it.deletedAt == null }
+
+    suspend fun markConversationRead(conversationId: String) {
+        supabase.postgrest.rpc(
+            "mark_conversation_read",
+            buildJsonObject { put("p_conversation", JsonPrimitive(conversationId)) }
+        )
+    }
+
+    suspend fun sendMessage(
+        conversationId: String,
+        senderId: String,
+        body: String,
+        replyToId: String? = null
+    ): Message =
+        supabase.from("messages")
+            .insert(MessageInsert(conversationId, senderId, body.trim(), replyToId)) {
                 select()
             }
             .decodeSingle()

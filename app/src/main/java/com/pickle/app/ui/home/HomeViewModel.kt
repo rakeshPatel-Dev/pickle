@@ -6,26 +6,40 @@ import com.pickle.app.data.AuthRepository
 import com.pickle.app.data.ChatRepository
 import com.pickle.app.data.Conversation
 import com.pickle.app.data.Profile
+import com.pickle.app.data.local.HomeCache
+import com.pickle.app.data.local.OfflineCache
+import com.pickle.app.data.local.OutboxManager
+import com.pickle.app.util.friendlyError
+import com.pickle.app.util.isOfflineError
 import com.pickle.app.util.parseTimestamp
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import javax.inject.Inject
 
+@Serializable
 data class ConversationSummary(
     val conversation: Conversation,
     val title: String,
     val preview: String,
     val lastTimestamp: Long,
     val memberCount: Int,
-    val isGroup: Boolean
+    val isGroup: Boolean,
+    val unreadCount: Int = 0
 )
 
 data class HomeUiState(
@@ -40,11 +54,14 @@ data class HomeUiState(
 class HomeViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val chatRepository: ChatRepository,
-    private val supabase: SupabaseClient
+    private val supabase: SupabaseClient,
+    private val offlineCache: OfflineCache,
+    private val outbox: OutboxManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
+    private var channelId: String? = null
 
     init {
         reload()
@@ -54,6 +71,7 @@ class HomeViewModel @Inject constructor(
     fun reload() {
         val myId = authRepository.currentUserId() ?: return
         viewModelScope.launch {
+            outbox.flush()
             runCatching {
                 val profile = authRepository.fetchProfile(myId)
                 val profiles = authRepository.fetchProfiles()
@@ -63,10 +81,14 @@ class HomeViewModel @Inject constructor(
 
                 val summaries = conversations.map { conv ->
                     val memberIds = members[conv.id].orEmpty().map { it.userId }
+                    val myMembership = members[conv.id].orEmpty().firstOrNull { it.userId == myId }
                     val other = if (conv.type == "direct") {
                         memberIds.firstOrNull { it != myId }?.let { profileMap[it] }
                     } else null
                     val title = if (conv.type == "group") conv.name ?: "Group" else other?.displayName ?: "Chat"
+                    val unreadCount = runCatching {
+                        chatRepository.fetchUnreadCount(conv.id, myId, myMembership?.lastReadAt.orEmpty())
+                    }.getOrDefault(0)
                     val latestMessage = chatRepository.fetchLatestMessage(conv.id)
                     val latestInvitation = chatRepository.fetchLatestInvitation(conv.id)
                     val msgTs = parseTimestamp(latestMessage?.createdAt)
@@ -99,23 +121,39 @@ class HomeViewModel @Inject constructor(
                         preview = preview,
                         lastTimestamp = ts,
                         memberCount = memberIds.size,
-                        isGroup = conv.type == "group"
+                        isGroup = conv.type == "group",
+                        unreadCount = unreadCount
                     )
                 }.sortedByDescending { it.lastTimestamp }
 
                 authRepository.touchLastActive(myId)
+                val friends = profiles.filter { p -> p.id != myId }
                 _state.update {
                     it.copy(
                         loading = false,
                         profile = profile,
-                        friends = profiles.filter { p -> p.id != myId },
+                        friends = friends,
                         summaries = summaries,
                         error = null
                     )
                 }
+                offlineCache.saveHome(HomeCache(profile, friends, summaries))
             }.onFailure { e ->
-                _state.update {
-                    it.copy(loading = false, error = e.message ?: "Could not load chats")
+                val cached = offlineCache.loadHome()
+                if (cached != null) {
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            profile = cached.profile,
+                            friends = cached.friends,
+                            summaries = cached.summaries,
+                            error = if (isOfflineError(e)) null else friendlyError(e, "Could not load chats")
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(loading = false, error = friendlyError(e, "Could not load chats"))
+                    }
                 }
             }
         }
@@ -125,7 +163,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { chatRepository.getOrCreateDirect(otherId) }
                 .onSuccess { onDone(it) }
-                .onFailure { e -> _state.update { it.copy(error = e.message ?: "Could not open chat") } }
+                .onFailure { e -> _state.update { it.copy(error = friendlyError(e, "Could not open chat")) } }
         }
     }
 
@@ -137,7 +175,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { chatRepository.createGroup(name.trim(), memberIds) }
                 .onSuccess { onDone(it) }
-                .onFailure { e -> _state.update { it.copy(error = e.message ?: "Could not create group") } }
+                .onFailure { e -> _state.update { it.copy(error = friendlyError(e, "Could not create group")) } }
         }
     }
 
@@ -145,19 +183,31 @@ class HomeViewModel @Inject constructor(
 
     private fun listenRealtime() {
         val myId = authRepository.currentUserId() ?: return
+        channelId = "pickle-home-$myId-${System.nanoTime()}"
         viewModelScope.launch {
             runCatching {
-                val channel = supabase.channel("pickle-home-$myId")
+                val channel = supabase.channel(channelId!!)
                 val messages = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "messages" }
                 val invitations = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "meal_invitations" }
                 val members = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "conversation_members" }
                 val conversations = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "conversations" }
-                channel.subscribe()
-                launch { messages.collect { reload() } }
-                launch { invitations.collect { reload() } }
-                launch { members.collect { reload() } }
-                launch { conversations.collect { reload() } }
+                coroutineScope {
+                    launch(start = CoroutineStart.UNDISPATCHED) { messages.collect { reload() } }
+                    launch(start = CoroutineStart.UNDISPATCHED) { invitations.collect { reload() } }
+                    launch(start = CoroutineStart.UNDISPATCHED) { members.collect { reload() } }
+                    launch(start = CoroutineStart.UNDISPATCHED) { conversations.collect { reload() } }
+                    channel.subscribe(blockUntilSubscribed = true)
+                }
             }
         }
+    }
+
+    override fun onCleared() {
+        channelId?.let { id ->
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                runCatching { supabase.realtime.removeChannel(supabase.channel(id)) }
+            }
+        }
+        super.onCleared()
     }
 }

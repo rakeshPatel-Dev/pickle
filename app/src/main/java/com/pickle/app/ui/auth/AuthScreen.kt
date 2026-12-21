@@ -51,7 +51,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.pickle.app.R
+import com.pickle.app.ui.components.OfflineBanner
 import com.pickle.app.ui.theme.PickleGreen
+import com.pickle.app.util.rememberIsOnline
 import com.pickle.app.util.rememberReducedMotion
 import com.pickle.app.ui.theme.PickleGreenDark
 import com.pickle.app.ui.theme.PickleGreenLight
@@ -64,6 +66,7 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
     var password by rememberSaveable { mutableStateOf("") }
     var inviteCode by rememberSaveable { mutableStateOf("") }
     val reducedMotion = rememberReducedMotion()
+    val isOnline = rememberIsOnline()
     val logoAngle = if (reducedMotion) 0f else {
         val transition = rememberInfiniteTransition(label = "logo_sway")
         val angle by transition.animateFloat(
@@ -94,6 +97,13 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
                 .padding(horizontal = 22.dp, vertical = 36.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (!isOnline) {
+                OfflineBanner(
+                    text = "You're offline. Connect to log in or join.",
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                )
+                Spacer(Modifier.height(14.dp))
+            }
             Box(
                 modifier = Modifier
                     .size(96.dp)
@@ -117,7 +127,7 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
                 color = PickleGreenDark
             )
             Text(
-                text = "Round up the crew for the next meal.",
+                text = "Round up the crew for chai, meals and plans.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -214,12 +224,15 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
                                 viewModel.login(username, password)
                             }
                         },
-                        enabled = !state.loading,
+                        enabled = !state.loading && isOnline,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp),
                         shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = PickleGreen)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PickleGreen,
+                            contentColor = Color.White
+                        )
                     ) {
                         if (state.loading) {
                             CircularProgressIndicator(
@@ -229,7 +242,7 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
                             )
                         } else {
                             Text(
-                                text = if (state.isRegister) "Join the crew" else "Let's eat",
+                                text = if (state.isRegister) "Join the crew" else "Let's go",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
                             )

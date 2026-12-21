@@ -114,9 +114,10 @@ No Edge Functions or service-role keys are required.
 - **Ktor engine:** the Supabase client uses `OkHttp.create()` (`ktor-client-okhttp`). The `ktor-client-android` engine does **not** support `WebSocketCapability`, so Realtime silently failed to connect with it — keep OkHttp on the Supabase client.
 - **Home** subscribes to messages/invitations/member/conversation changes and refreshes summaries.
 - **Background notifications**: `PickleRealtimeService` is a `specialUse` foreground service started after login and stopped on logout. It subscribes to `messages`, `meal_invitations`, `invitation_responses` and posts a system notification when someone else acts. Notifications are suppressed for the conversation currently open in the foreground. Tapping a notification launches `MainActivity` with `extra_conversation_id`, which navigates straight into that chat.
-- **FCM**: `PickleFirebaseService` is wired for data messages (`title`, `body`, `conversation_id`, `type`) and the device token is saved to `device_tokens`, so a server-side push sender can be added later without app changes. Currently no push server is deployed (Supabase Edge Function deploy isn't available on the CLI account used), so the foreground service is the notification path.
+- **FCM**: `PickleFirebaseService` handles data messages (`title`, `body`, `conversation_id`, `type`), refreshes `device_tokens` via `onNewToken`, and suppresses alerts for the open chat. The `send-push` Edge Function sends data-only high-priority FCM messages through the Firebase v1 API. Postgres triggers on `messages`, `meal_invitations` and `invitation_responses` call it via `pg_net`; the trigger reads the function URL + shared secret from `private.app_config`, and the function verifies the `x-pickle-secret` header. The Firebase service account lives only in Edge Function secrets.
+- **Duplicates**: Realtime and FCM can both deliver the same event, so `NotificationHelper` drops repeated notification IDs seen within 10 seconds.
 
-Trade-off: the foreground service shows an ongoing low-priority notification ("Pickle is listening 🥒") and some OEM battery savers may still kill it — tell friends to disable battery optimisation for Pickle if pings lag. This replaced FCM as the reliable zero-backend option.
+Trade-off: the foreground service shows an ongoing low-priority notification ("Pickle is ready") and some OEM battery savers may still kill it. FCM is now the off-device delivery path; the foreground service remains a realtime fallback and keeps the chat connection warm.
 
 ---
 

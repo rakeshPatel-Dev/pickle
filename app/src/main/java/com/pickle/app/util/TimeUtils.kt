@@ -32,6 +32,18 @@ fun formatHomeTime(epochMillis: Long): String {
     }
 }
 
+fun formatDateHeader(epochMillis: Long): String {
+    if (epochMillis <= 0L) return ""
+    val zone = ZoneId.systemDefault()
+    val date = Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
+    val today = LocalDate.now(zone)
+    return when (date) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> date.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()))
+    }
+}
+
 fun formatRemaining(expiresAtMillis: Long, nowMillis: Long): String {
     val remaining = expiresAtMillis - nowMillis
     if (remaining <= 0) return "expired"

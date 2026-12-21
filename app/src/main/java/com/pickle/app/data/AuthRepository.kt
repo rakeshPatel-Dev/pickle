@@ -1,6 +1,7 @@
 package com.pickle.app.data
 
 import com.pickle.app.BuildConfig
+import com.pickle.app.util.friendlyError
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
@@ -102,6 +103,14 @@ class AuthRepository @Inject constructor(
 
     suspend fun logout() {
         supabase.auth.signOut()
+    }
+
+    suspend fun updatePassword(newPassword: String) {
+        runCatching {
+            supabase.auth.updateUser { password = newPassword }
+        }.onFailure { e ->
+            throw IllegalStateException(friendlyError(e, "Could not update password"))
+        }
     }
 
     suspend fun fetchProfile(userId: String): Profile? =

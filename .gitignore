@@ -31,3 +31,8 @@ build/
 */build/
 .kotlin/
 scratch/
+*.apk
+*.aab
+*.idsig
+supabase/.temp/
+.supabase/

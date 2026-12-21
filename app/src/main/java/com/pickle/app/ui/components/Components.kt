@@ -20,8 +20,10 @@ import androidx.compose.material.icons.filled.DinnerDining
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.FreeBreakfast
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.LunchDining
 import androidx.compose.material.icons.filled.ThumbUpAlt
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.pickle.app.ui.theme.PickleSun
 
 private val avatarPalette = listOf(
     Color(0xFFA85F00),
@@ -54,6 +57,7 @@ private val avatarPalette = listOf(
 fun mealIcon(mealType: String): ImageVector = when (mealType) {
     "breakfast" -> Icons.Filled.FreeBreakfast
     "lunch" -> Icons.Filled.LunchDining
+    "tea" -> Icons.Filled.LocalCafe
     else -> Icons.Filled.DinnerDining
 }
 
@@ -73,6 +77,34 @@ fun responseText(response: String, short: Boolean = false): String = when (respo
 
 fun avatarColorFor(seed: String): Color =
     avatarPalette[(seed.hashCode().let { if (it < 0) -it else it }) % avatarPalette.size]
+
+@Composable
+fun OfflineBanner(
+    text: String = "You're offline. Check your connection.",
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(PickleSun.copy(alpha = 0.28f))
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Filled.WifiOff,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
 
 @Composable
 fun PickleAvatar(
@@ -191,13 +223,18 @@ fun PickleDialog(
                             }
                             if (confirmText != null && onConfirm != null) {
                                 Spacer(Modifier.width(8.dp))
+                                val confirmContent = when (confirmColor) {
+                                    MaterialTheme.colorScheme.primary -> MaterialTheme.colorScheme.onPrimary
+                                    MaterialTheme.colorScheme.error -> MaterialTheme.colorScheme.onError
+                                    else -> Color.White
+                                }
                                 Button(
                                     onClick = onConfirm,
                                     enabled = confirmEnabled,
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = confirmColor,
-                                        contentColor = Color.White
+                                        contentColor = confirmContent
                                     )
                                 ) {
                                     Text(confirmText, fontWeight = FontWeight.Bold)

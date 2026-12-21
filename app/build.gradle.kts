@@ -16,13 +16,16 @@ if (localPropertiesFile.exists()) {
 
 fun getSecretProperty(key: String): String {
     localProperties.getProperty(key)?.takeIf { it.isNotBlank() }?.let { return it }
-    project.property(key)?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+    project.findProperty(key)?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
     System.getenv(key)?.takeIf { it.isNotBlank() }?.let { return it }
     return ""
 }
 
 val supabaseUrl = getSecretProperty("SUPABASE_URL")
 val supabaseAnonKey = getSecretProperty("SUPABASE_ANON_KEY")
+val githubRepo = getSecretProperty("GITHUB_REPO").ifBlank { "rakeshPatel-Dev/pickle" }
+val appVersionName = getSecretProperty("VERSION_NAME").ifBlank { "0.2.0" }
+val appVersionCode = getSecretProperty("VERSION_CODE").ifBlank { "20000" }.toIntOrNull() ?: 20000
 
 if (supabaseUrl.isBlank() || supabaseAnonKey.isBlank()) {
     val missing = mutableListOf<String>()
@@ -42,13 +45,14 @@ android {
         applicationId = "com.pickle.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+        buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
     }
 
     val releaseKeyFile = rootProject.file(

@@ -4,6 +4,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -31,17 +34,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Reply
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -73,7 +81,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -81,6 +91,7 @@ import com.pickle.app.data.InvitationResponse
 import com.pickle.app.data.MealInvitation
 import com.pickle.app.data.Message
 import com.pickle.app.data.Profile
+import com.pickle.app.ui.components.OfflineBanner
 import com.pickle.app.ui.components.PickleAvatar
 import com.pickle.app.ui.components.PickleDialog
 import com.pickle.app.ui.components.mealIcon
@@ -94,8 +105,10 @@ import com.pickle.app.ui.theme.PickleLilac
 import com.pickle.app.ui.theme.PickleSky
 import com.pickle.app.ui.theme.PickleSun
 import com.pickle.app.util.ActiveChat
+import com.pickle.app.util.rememberIsOnline
 import com.pickle.app.util.rememberReducedMotion
 import com.pickle.app.util.formatClock
+import com.pickle.app.util.formatDateHeader
 import com.pickle.app.util.formatRemaining
 import com.pickle.app.util.parseTimestamp
 import kotlinx.coroutines.delay
@@ -113,11 +126,15 @@ fun ChatScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val isOnline = rememberIsOnline()
+    var wasOnline by remember { mutableStateOf(isOnline) }
     var input by rememberSaveable { mutableStateOf("") }
     var showGroupInfo by remember { mutableStateOf(false) }
     var menuMessage by remember { mutableStateOf<Message?>(null) }
     var editTarget by remember { mutableStateOf<Message?>(null) }
     var deleteTarget by remember { mutableStateOf<Message?>(null) }
+    var replyingTo by remember { mutableStateOf<Message?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val reducedMotion = rememberReducedMotion()
     val listState = rememberLazyListState()
@@ -127,6 +144,11 @@ fun ChatScreen(
             delay(1000)
             now = System.currentTimeMillis()
         }
+    }
+
+    LaunchedEffect(isOnline) {
+        if (isOnline && !wasOnline) viewModel.load()
+        wasOnline = isOnline
     }
 
     LaunchedEffect(state.error) {
@@ -184,15 +206,23 @@ fun ChatScreen(
             ChatInputBar(
                 conversationId = viewModel.conversationId,
                 input = input,
+                online = isOnline,
+                replyingTo = replyingTo,
+                replyingToName = replyingTo?.let { msg ->
+                    if (msg.senderId == myId) "You" else
+                        state.profiles[msg.senderId]?.displayName?.substringBefore(" ") ?: "Someone"
+                } ?: "",
+                onCancelReply = { replyingTo = null },
                 onInputChange = { input = it },
                 sendingInvite = state.sending,
                 onSendMessage = {
-                    if (input.isNotBlank()) {
-                        viewModel.sendMessage(input)
+                    if (input.isNotBlank() && isOnline) {
+                        viewModel.sendMessage(input, replyingTo?.id)
                         input = ""
+                        replyingTo = null
                     }
                 },
-                onInvite = { meal -> viewModel.sendInvitation(meal) }
+                onInvite = { meal -> if (isOnline) viewModel.sendInvitation(meal) }
             )
         }
     ) { padding ->
@@ -203,56 +233,120 @@ fun ChatScreen(
                     .padding(padding),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Setting the table…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Loading chat…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            LazyColumn(
-                state = listState,
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(padding)
             ) {
-                items(items.size, key = { index ->
-                    when (val item = items[index]) {
-                        is ChatItem.TextItem -> "m-${item.message.id}"
-                        is ChatItem.MealItem -> "i-${item.invitation.id}"
-                    }
-                }) { index ->
-                    val itemModifier = Modifier.animateItem(
-                        fadeInSpec = if (reducedMotion) null else tween(220),
-                        placementSpec = if (reducedMotion) null else spring(stiffness = Spring.StiffnessMediumLow),
-                        fadeOutSpec = if (reducedMotion) null else tween(150)
-                    )
-                    Box(modifier = itemModifier) {
-                    when (val item = items[index]) {
-                        is ChatItem.TextItem -> {
-                            val sender = state.profiles[item.message.senderId]
-                            val canManage = item.message.senderId == myId && item.message.deletedAt == null
-                            MessageBubble(
-                                message = item.message,
-                                sender = sender,
-                                showSender = isGroup,
-                                isMine = item.message.senderId == myId,
-                                onLongPress = if (canManage) ({ menuMessage = item.message }) else null
+                if (!isOnline) {
+                    OfflineBanner("You're offline. Messages will appear when you reconnect.")
+                }
+                if (!isOnline && items.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                Icons.Filled.WifiOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(40.dp)
                             )
-                        }
-                        is ChatItem.MealItem -> {
-                            val inv = item.invitation
-                            val sender = state.profiles[inv.senderId]
-                            MealCard(
-                                invitation = inv,
-                                senderName = sender?.displayName ?: "Someone",
-                                isMine = inv.senderId == myId,
-                                responses = state.responses[inv.id].orEmpty(),
-                                profiles = state.profiles,
-                                myId = myId,
-                                now = now,
-                                onRespond = { r -> viewModel.respond(inv.id, r) }
+                            Spacer(Modifier.height(10.dp))
+                            Text("You're offline", fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                "Reconnect to load this chat.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         }
                     }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(items.size, key = { index ->
+                            when (val item = items[index]) {
+                                is ChatItem.TextItem -> "m-${item.message.id}"
+                                is ChatItem.MealItem -> "i-${item.invitation.id}"
+                            }
+                        }) { index ->
+                            val itemModifier = Modifier.animateItem(
+                                fadeInSpec = if (reducedMotion) null else tween(220),
+                                placementSpec = if (reducedMotion) null else spring(stiffness = Spring.StiffnessMediumLow),
+                                fadeOutSpec = if (reducedMotion) null else tween(150)
+                            )
+                            val currentTs = items[index].ts
+                            val previousTs = if (index > 0) items[index - 1].ts else null
+                            val showDateHeader = previousTs == null ||
+                                formatDateHeader(currentTs) != formatDateHeader(previousTs)
+                            Column(modifier = itemModifier) {
+                                if (showDateHeader) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = formatDateHeader(currentTs),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                when (val item = items[index]) {
+                                    is ChatItem.TextItem -> {
+                                        val sender = state.profiles[item.message.senderId]
+                                        val replyTarget = item.message.replyToId?.let { rid ->
+                                            state.messages.firstOrNull { it.id == rid }
+                                        }
+                                        val replyName = replyTarget?.let {
+                                            if (it.senderId == myId) "You" else
+                                                state.profiles[it.senderId]?.displayName?.substringBefore(" ") ?: "Someone"
+                                        } ?: ""
+                                        MessageBubble(
+                                            message = item.message,
+                                            sender = sender,
+                                            showSender = isGroup,
+                                            isMine = item.message.senderId == myId,
+                                            replyTo = replyTarget,
+                                            replyToName = replyName,
+                                            onLongPress = if (item.message.deletedAt == null) ({ menuMessage = item.message }) else null
+                                        )
+                                    }
+                                    is ChatItem.MealItem -> {
+                                        val inv = item.invitation
+                                        val sender = state.profiles[inv.senderId]
+                                        MealCard(
+                                            invitation = inv,
+                                            senderName = sender?.displayName ?: "Someone",
+                                            isMine = inv.senderId == myId,
+                                            responses = state.responses[inv.id].orEmpty(),
+                                            profiles = state.profiles,
+                                            myId = myId,
+                                            online = isOnline,
+                                            now = now,
+                                            onRespond = { r -> viewModel.respond(inv.id, r) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -272,47 +366,100 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .clickable { editTarget = msg; menuMessage = null }
+                    .clickable { replyingTo = msg; menuMessage = null }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        Icons.Filled.Edit,
+                        Icons.Filled.Reply,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.width(12.dp))
-                    Text("Edit message", fontWeight = FontWeight.SemiBold)
+                    Text("Reply", fontWeight = FontWeight.SemiBold)
                 }
             }
             Spacer(Modifier.height(8.dp))
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = PickleDanger,
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .clickable { deleteTarget = msg; menuMessage = null }
+                    .clickable {
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("Message", msg.body))
+                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                        menuMessage = null
+                    }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        Icons.Filled.Delete,
+                        Icons.Filled.ContentCopy,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.width(12.dp))
-                    Text(
-                        "Delete message",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Text("Copy text", fontWeight = FontWeight.SemiBold)
+                }
+            }
+            if (msg.senderId == myId && msg.deletedAt == null) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { editTarget = msg; menuMessage = null }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text("Edit message", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = PickleDanger,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { deleteTarget = msg; menuMessage = null }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            "Delete message",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
@@ -437,6 +584,8 @@ private fun MessageBubble(
     sender: Profile?,
     showSender: Boolean,
     isMine: Boolean,
+    replyTo: Message?,
+    replyToName: String,
     onLongPress: (() -> Unit)? = null
 ) {
     Column(
@@ -475,20 +624,61 @@ private fun MessageBubble(
             }
             .padding(horizontal = 14.dp, vertical = 9.dp)
         Box(modifier = bubbleModifier) {
-            Text(
-                text = if (deleted) "This message was deleted" else message.body,
-                color = when {
-                    deleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                    isMine -> Color.White
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                fontStyle = if (deleted) androidx.compose.ui.text.font.FontStyle.Italic else null
-            )
+            Column {
+                if (!deleted && message.replyToId != null) {
+                    val previewColor = if (isMine) Color.White.copy(alpha = 0.88f) else
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isMine) Color.White.copy(alpha = 0.18f)
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Replying to $replyToName",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = previewColor
+                        )
+                        Text(
+                            text = when {
+                                replyTo == null -> "Original message unavailable"
+                                replyTo.deletedAt != null -> "This message was deleted"
+                                else -> replyTo.body
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = previewColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(
+                    text = if (deleted) "This message was deleted" else message.body,
+                    color = when {
+                        deleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                        isMine -> Color.White
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontStyle = if (deleted) androidx.compose.ui.text.font.FontStyle.Italic else null
+                )
+            }
         }
         val edited = message.editedAt != null && !deleted
+        val pending = message.id.startsWith("local-")
         Text(
-            text = formatClock(parseTimestamp(message.createdAt)) + if (edited) " · edited" else "",
+            text = formatClock(parseTimestamp(message.createdAt)) +
+                when {
+                    pending -> " · queued"
+                    edited -> " · edited"
+                    else -> ""
+                },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (deleted) 0.55f else 1f),
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -504,15 +694,81 @@ private fun MealCard(
     responses: List<InvitationResponse>,
     profiles: Map<String, Profile>,
     myId: String?,
+    online: Boolean,
     now: Long,
     onRespond: (String) -> Unit
 ) {
     val expiresAt = parseTimestamp(invitation.expiresAt)
     val expired = expiresAt <= now
     val meal = invitation.mealType.replaceFirstChar { it.uppercase() }
+    val who = if (isMine) "You" else senderName
+    val options = listOf("going", "maybe", "not_going", "wait_for_me")
+
+    if (expired) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(MaterialTheme.colorScheme.surface, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = mealIcon(invitation.mealType),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "$meal invitation expired",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "$who · Sent ${formatClock(parseTimestamp(invitation.createdAt))} · Expired ${formatClock(expiresAt)}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+            if (responses.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                ResponseSummary(responses, profiles, myId, options, MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.Cancel,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "This plan is closed. Start a new one below.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+        return
+    }
+
     val gradient = when (invitation.mealType) {
         "breakfast" -> listOf(Color(0xFF7C4A00), Color(0xFF9A5F00))
         "lunch" -> listOf(Color(0xFFA93327), Color(0xFFBF4334))
+        "tea" -> listOf(Color(0xFF0F5B52), Color(0xFF1B7A6E))
         else -> listOf(Color(0xFF40348F), Color(0xFF5A4ABB))
     }
     val myResponse = responses.firstOrNull { it.userId == myId }?.response
@@ -542,7 +798,7 @@ private fun MealCard(
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = "${if (isMine) "You" else senderName} · ${if (expired) "Expired" else formatRemaining(expiresAt, now)}",
+                        text = "$who · ${formatRemaining(expiresAt, now)}",
                         color = Color.White.copy(alpha = 0.94f),
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -550,7 +806,6 @@ private fun MealCard(
             }
             Spacer(Modifier.height(12.dp))
 
-            val options = listOf("going", "maybe", "not_going", "wait_for_me")
             options.chunked(2).forEach { rowOptions ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -578,7 +833,7 @@ private fun MealCard(
                                 .background(
                                     if (selected) Color.White else Color.White.copy(alpha = 0.20f)
                                 )
-                                .clickable(enabled = !expired && myId != null) { onRespond(key) }
+                                .clickable(enabled = online && myId != null) { onRespond(key) }
                                 .padding(vertical = 10.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
@@ -603,48 +858,41 @@ private fun MealCard(
             }
 
             if (responses.isNotEmpty()) {
-                val grouped = responses.groupBy { it.response }
-                options.forEach { key ->
-                    val people = grouped[key].orEmpty().mapNotNull { r ->
-                        val n = profiles[r.userId]?.displayName?.substringBefore(" ") ?: "?"
-                        if (r.userId == myId) "You" else n
-                    }
-                    if (people.isNotEmpty()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = responseIcon(key),
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = "${responseText(key)} (${people.size}): ${people.joinToString(", ")}",
-                                color = Color.White,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
+                ResponseSummary(responses, profiles, myId, options, Color.White)
             }
-            if (expired) {
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.Cancel,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = "This invite expired. Start a new one.",
-                        color = Color.White.copy(alpha = 0.9f),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+        }
+    }
+}
+
+@Composable
+private fun ResponseSummary(
+    responses: List<InvitationResponse>,
+    profiles: Map<String, Profile>,
+    myId: String?,
+    options: List<String>,
+    color: Color
+) {
+    val grouped = responses.groupBy { it.response }
+    options.forEach { key ->
+        val people = grouped[key].orEmpty().mapNotNull { r ->
+            val n = profiles[r.userId]?.displayName?.substringBefore(" ") ?: "?"
+            if (r.userId == myId) "You" else n
+        }
+        if (people.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = responseIcon(key),
+                    contentDescription = null,
+                    tint = color,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "${responseText(key)} (${people.size}): ${people.joinToString(", ")}",
+                    color = color,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }
@@ -654,6 +902,10 @@ private fun MealCard(
 private fun ChatInputBar(
     conversationId: String,
     input: String,
+    online: Boolean,
+    replyingTo: Message?,
+    replyingToName: String,
+    onCancelReply: () -> Unit,
     onInputChange: (String) -> Unit,
     sendingInvite: Boolean,
     onSendMessage: () -> Unit,
@@ -671,35 +923,76 @@ private fun ChatInputBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                MealChip("Breakfast", mealIcon("breakfast"), enabled = !sendingInvite) { onInvite("breakfast") }
-                MealChip("Lunch", mealIcon("lunch"), enabled = !sendingInvite) { onInvite("lunch") }
-                MealChip("Dinner", mealIcon("dinner"), enabled = !sendingInvite) { onInvite("dinner") }
+                MealChip("Tea", mealIcon("tea"), enabled = online && !sendingInvite) { onInvite("tea") }
+                MealChip("Breakfast", mealIcon("breakfast"), enabled = online && !sendingInvite) { onInvite("breakfast") }
+                MealChip("Lunch", mealIcon("lunch"), enabled = online && !sendingInvite) { onInvite("lunch") }
+                MealChip("Dinner", mealIcon("dinner"), enabled = online && !sendingInvite) { onInvite("dinner") }
             }
             Spacer(Modifier.height(8.dp))
+            if (replyingTo != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Replying to $replyingToName",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = replyingTo.body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(onClick = onCancelReply, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Cancel reply",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = onInputChange,
-                    placeholder = { Text("Type a message") },
+                    placeholder = { Text(if (online) "Type a message" else "You're offline") },
+                    enabled = online,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(20.dp),
                     maxLines = 4
                 )
                 Spacer(Modifier.width(6.dp))
+                val canSend = online && input.isNotBlank()
                 IconButton(
                     onClick = onSendMessage,
-                    enabled = input.isNotBlank(),
+                    enabled = canSend,
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(if (input.isNotBlank()) PickleGreen else MaterialTheme.colorScheme.surfaceVariant)
+                        .background(if (canSend) PickleGreen else MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.Send,
                         contentDescription = "Send",
-                        tint = if (input.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -716,7 +1009,7 @@ private fun MealChip(label: String, icon: ImageVector, enabled: Boolean, onClick
         modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(enabled = enabled) { onClick() }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -773,7 +1066,10 @@ private fun GroupInfoDialog(
                 onClick = { onRename(name) },
                 enabled = name.isNotBlank(),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PickleGreen),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PickleGreen,
+                    contentColor = Color.White
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Save name", fontWeight = FontWeight.Bold) }
 

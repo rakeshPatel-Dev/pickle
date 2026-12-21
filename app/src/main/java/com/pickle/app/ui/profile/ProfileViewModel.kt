@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pickle.app.data.AuthRepository
 import com.pickle.app.data.Profile
+import com.pickle.app.util.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,7 +18,10 @@ data class ProfileUiState(
     val profile: Profile? = null,
     val saving: Boolean = false,
     val savedMessage: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val passwordSaving: Boolean = false,
+    val passwordMessage: String? = null,
+    val passwordError: String? = null
 )
 
 @HiltViewModel
@@ -34,7 +38,7 @@ class ProfileViewModel @Inject constructor(
             viewModelScope.launch {
                 runCatching { authRepository.fetchProfile(myId) }
                     .onSuccess { p -> _state.update { it.copy(loading = false, profile = p) } }
-                    .onFailure { e -> _state.update { it.copy(loading = false, error = e.message) } }
+                    .onFailure { e -> _state.update { it.copy(loading = false, error = friendlyError(e, "Could not load profile")) } }
             }
         } else {
             _state.update { it.copy(loading = false) }
@@ -54,7 +58,31 @@ class ProfileViewModel @Inject constructor(
                     _state.update { it.copy(saving = false, profile = p, savedMessage = "Saved!") }
                 }
                 .onFailure { e ->
-                    _state.update { it.copy(saving = false, error = e.message ?: "Could not save") }
+                    _state.update { it.copy(saving = false, error = friendlyError(e, "Could not save")) }
+                }
+        }
+    }
+
+    fun changePassword(password: String, confirm: String) {
+        val error = when {
+            password.length < 6 -> "Password needs at least 6 characters."
+            password != confirm -> "Passwords don't match."
+            else -> null
+        }
+        if (error != null) {
+            _state.update { it.copy(passwordError = error, passwordMessage = null) }
+            return
+        }
+        _state.update { it.copy(passwordSaving = true, passwordError = null, passwordMessage = null) }
+        viewModelScope.launch {
+            runCatching { authRepository.updatePassword(password) }
+                .onSuccess {
+                    _state.update { it.copy(passwordSaving = false, passwordMessage = "Password updated!") }
+                }
+                .onFailure { e ->
+                    _state.update {
+                        it.copy(passwordSaving = false, passwordError = friendlyError(e, "Could not update password"))
+                    }
                 }
         }
     }

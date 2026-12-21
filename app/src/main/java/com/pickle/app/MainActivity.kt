@@ -5,11 +5,15 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import com.pickle.app.notifications.NotificationHelper
 import com.pickle.app.ui.PickleApp
 import com.pickle.app.ui.theme.PickleTheme
 import com.pickle.app.util.ActiveChat
+import com.pickle.app.util.AppPreferences
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -22,7 +26,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         openConversationId.value = intent?.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID)
         setContent {
-            PickleTheme {
+            val themeMode by AppPreferences.themeMode.collectAsState()
+            val darkTheme = when (themeMode) {
+                "light" -> false
+                "dark" -> true
+                else -> isSystemInDarkTheme()
+            }
+            PickleTheme(darkTheme = darkTheme) {
                 PickleApp(
                     openConversationId = openConversationId.value,
                     onOpenHandled = { openConversationId.value = null }

@@ -1,8 +1,14 @@
 package com.pickle.app.di
 
+import android.content.Context
+import androidx.room.Room
 import com.pickle.app.BuildConfig
+import com.pickle.app.data.local.CacheDao
+import com.pickle.app.data.local.OutboxDao
+import com.pickle.app.data.local.PickleDatabase
 import dagger.Module
 import dagger.Provides
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import io.github.jan.supabase.SupabaseClient
@@ -53,4 +59,15 @@ object AppModule {
     fun provideHttpClient(json: Json): HttpClient = HttpClient(Android) {
         install(ContentNegotiation) { json(json) }
     }
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): PickleDatabase =
+        Room.databaseBuilder(context, PickleDatabase::class.java, "pickle.db").build()
+
+    @Provides
+    fun provideCacheDao(database: PickleDatabase): CacheDao = database.cacheDao()
+
+    @Provides
+    fun provideOutboxDao(database: PickleDatabase): OutboxDao = database.outboxDao()
 }

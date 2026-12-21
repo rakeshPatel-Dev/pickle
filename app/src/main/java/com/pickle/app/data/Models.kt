@@ -25,7 +25,8 @@ data class Conversation(
 data class ConversationMember(
     @SerialName("conversation_id") val conversationId: String,
     @SerialName("user_id") val userId: String,
-    @SerialName("joined_at") val joinedAt: String = ""
+    @SerialName("joined_at") val joinedAt: String = "",
+    @SerialName("last_read_at") val lastReadAt: String = ""
 )
 
 @Serializable
@@ -36,7 +37,8 @@ data class Message(
     val body: String,
     @SerialName("created_at") val createdAt: String,
     @SerialName("edited_at") val editedAt: String? = null,
-    @SerialName("deleted_at") val deletedAt: String? = null
+    @SerialName("deleted_at") val deletedAt: String? = null,
+    @SerialName("reply_to_id") val replyToId: String? = null
 )
 
 @Serializable
@@ -62,7 +64,8 @@ data class InvitationResponse(
 data class MessageInsert(
     @SerialName("conversation_id") val conversationId: String,
     @SerialName("sender_id") val senderId: String,
-    val body: String
+    val body: String,
+    @SerialName("reply_to_id") val replyToId: String? = null
 )
 
 @Serializable

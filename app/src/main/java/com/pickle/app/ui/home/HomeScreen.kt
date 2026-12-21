@@ -27,7 +27,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,7 +37,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -62,8 +62,10 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.pickle.app.data.Profile
+import com.pickle.app.ui.components.OfflineBanner
 import com.pickle.app.ui.components.PickleAvatar
 import com.pickle.app.ui.components.PickleDialog
+import com.pickle.app.util.rememberIsOnline
 import com.pickle.app.util.rememberReducedMotion
 import com.pickle.app.ui.theme.PickleGreen
 import com.pickle.app.ui.theme.PickleGreenDark
@@ -79,11 +81,18 @@ fun HomeScreen(
     val state by viewModel.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val reducedMotion = rememberReducedMotion()
+    val isOnline = rememberIsOnline()
+    var wasOnline by remember { mutableStateOf(isOnline) }
     var showGroupDialog by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
         viewModel.reload()
         onPauseOrDispose { }
+    }
+
+    LaunchedEffect(isOnline) {
+        if (isOnline && !wasOnline) viewModel.reload()
+        wasOnline = isOnline
     }
 
     LaunchedEffect(state.error) {
@@ -104,6 +113,14 @@ fun HomeScreen(
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if (!isOnline) {
+                item {
+                    OfflineBanner(
+                        text = "You're offline. Showing your last loaded chats.",
+                        modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                    )
+                }
+            }
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -116,7 +133,7 @@ fun HomeScreen(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "Who's hungry?",
+                            text = "What's the plan?",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -150,29 +167,34 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "The crew",
-                                        color = Color.White,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Black
-                                    )
-                                    Text(
-                                        text = "${state.friends.size + 1} of 5 at the table. Tap a face to say hi.",
-                                        color = PickleGreenLight,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                                OutlinedButton(
+                                Text(
+                                    text = "The crew",
+                                    color = Color.White,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
                                     onClick = { showGroupDialog = true },
                                     shape = RoundedCornerShape(14.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.5f))
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(40.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White,
+                                        contentColor = PickleGreenDark
+                                    )
                                 ) {
-                                    Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("New group", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text("New group", fontWeight = FontWeight.Bold)
                                 }
                             }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "${state.friends.size + 1} of 5 in the crew. Tap a face to say hi.",
+                                color = PickleGreenLight,
+                                style = MaterialTheme.typography.bodySmall
+                            )
                             Spacer(Modifier.height(12.dp))
                             if (state.friends.isEmpty()) {
                                 Text(
@@ -235,7 +257,7 @@ fun HomeScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    Icons.Filled.Restaurant,
+                                    if (isOnline) Icons.Filled.Forum else Icons.Filled.WifiOff,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(34.dp)
@@ -243,13 +265,14 @@ fun HomeScreen(
                             }
                             Spacer(Modifier.height(12.dp))
                             Text(
-                                text = "Nothing cooking yet",
+                                text = if (isOnline) "Nothing planned yet" else "You're offline",
                                 fontWeight = FontWeight.ExtraBold,
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Tap a friend or start a group to make the first plan.",
+                                text = if (isOnline) "Tap a friend or start a group to make the first plan."
+                                else "Reconnect to load your chats and plans.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -376,6 +399,22 @@ private fun ConversationCard(summary: ConversationSummary, modifier: Modifier = 
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
+                    }
+                    if (summary.unreadCount > 0) {
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(PickleGreen)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = if (summary.unreadCount > 99) "99+" else "${summary.unreadCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
                         }
                     }
                 }
