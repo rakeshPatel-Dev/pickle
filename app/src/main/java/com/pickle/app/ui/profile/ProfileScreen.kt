@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.pickle.app.BuildConfig
 import com.pickle.app.ui.components.OfflineBanner
 import com.pickle.app.ui.components.PickleAvatar
 import com.pickle.app.ui.theme.PickleDanger
@@ -283,7 +284,7 @@ fun ProfileScreen(
                     Spacer(Modifier.height(6.dp))
                     Row {
                         Text("Version", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text("Pickle 0.1.0")
+                        Text("Pickle ${BuildConfig.VERSION_NAME}")
                     }
                 }
             }
