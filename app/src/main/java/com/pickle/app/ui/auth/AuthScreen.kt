@@ -13,6 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.pickle.app.R
 import com.pickle.app.ui.theme.PickleGreen
+import com.pickle.app.util.rememberReducedMotion
 import com.pickle.app.ui.theme.PickleGreenDark
 import com.pickle.app.ui.theme.PickleGreenLight
 
@@ -56,6 +63,20 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
     var displayName by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var inviteCode by rememberSaveable { mutableStateOf("") }
+    val reducedMotion = rememberReducedMotion()
+    val logoAngle = if (reducedMotion) 0f else {
+        val transition = rememberInfiniteTransition(label = "logo_sway")
+        val angle by transition.animateFloat(
+            initialValue = -3f,
+            targetValue = 3f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "angle"
+        )
+        angle
+    }
 
     Box(
         modifier = Modifier
@@ -83,7 +104,9 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
                 Image(
                     painter = painterResource(R.drawable.pickle_logo),
                     contentDescription = "Pickle logo",
-                    modifier = Modifier.size(72.dp)
+                    modifier = Modifier
+                        .size(72.dp)
+                        .graphicsLayer { rotationZ = logoAngle }
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -94,7 +117,7 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
                 color = PickleGreenDark
             )
             Text(
-                text = "Plans made easy. No chat chaos.",
+                text = "Round up the crew for the next meal.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -218,7 +241,7 @@ fun AuthScreen(viewModel: AuthViewModel = hiltViewModel()) {
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.Center) {
                 Text(
-                    text = "Up to 5 friends · Private · Real-time",
+                    text = "For you and 4 friends",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

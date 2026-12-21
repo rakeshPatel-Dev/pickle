@@ -6,6 +6,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +50,7 @@ import com.pickle.app.ui.home.HomeScreen
 import com.pickle.app.ui.profile.ProfileScreen
 import com.pickle.app.ui.theme.PickleGreen
 import com.pickle.app.ui.theme.PickleGreenLight
+import com.pickle.app.util.rememberReducedMotion
 import io.github.jan.supabase.auth.status.SessionStatus
 
 @Composable
@@ -116,6 +123,20 @@ fun PickleApp(
 
 @Composable
 private fun Splash() {
+    val reducedMotion = rememberReducedMotion()
+    val logoScale = if (reducedMotion) 1f else {
+        val transition = rememberInfiniteTransition(label = "splash_pulse")
+        val scale by transition.animateFloat(
+            initialValue = 0.96f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "scale"
+        )
+        scale
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -128,6 +149,10 @@ private fun Splash() {
             contentDescription = "Pickle logo",
             modifier = Modifier
                 .size(86.dp)
+                .graphicsLayer {
+                    scaleX = logoScale
+                    scaleY = logoScale
+                }
                 .clip(RoundedCornerShape(26.dp))
         )
         Text(

@@ -48,7 +48,7 @@ class AuthViewModel @Inject constructor(
         val clean = username.trim().lowercase()
         val error = when {
             !Regex("^[a-z0-9_]{3,20}$").matches(clean) ->
-                "Username must be 3–20 characters: a–z, 0–9 or _."
+                "Use 3 to 20 letters, numbers or underscores."
             displayName.trim().isEmpty() -> "Add a display name."
             password.length < 6 -> "Password needs at least 6 characters."
             inviteCode.trim().isEmpty() -> "Enter the invite code."

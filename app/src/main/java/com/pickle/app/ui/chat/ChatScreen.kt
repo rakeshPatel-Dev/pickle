@@ -1,5 +1,10 @@
 package com.pickle.app.ui.chat
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -34,9 +39,9 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Logout
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -66,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -76,6 +82,7 @@ import com.pickle.app.data.MealInvitation
 import com.pickle.app.data.Message
 import com.pickle.app.data.Profile
 import com.pickle.app.ui.components.PickleAvatar
+import com.pickle.app.ui.components.PickleDialog
 import com.pickle.app.ui.components.mealIcon
 import com.pickle.app.ui.components.responseIcon
 import com.pickle.app.ui.components.responseText
@@ -86,6 +93,7 @@ import com.pickle.app.ui.theme.PickleLilac
 import com.pickle.app.ui.theme.PickleSky
 import com.pickle.app.ui.theme.PickleSun
 import com.pickle.app.util.ActiveChat
+import com.pickle.app.util.rememberReducedMotion
 import com.pickle.app.util.formatClock
 import com.pickle.app.util.formatRemaining
 import com.pickle.app.util.parseTimestamp
@@ -110,6 +118,7 @@ fun ChatScreen(
     var editTarget by remember { mutableStateOf<Message?>(null) }
     var deleteTarget by remember { mutableStateOf<Message?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val reducedMotion = rememberReducedMotion()
     val listState = rememberLazyListState()
 
     LaunchedEffect(Unit) {
@@ -193,7 +202,7 @@ fun ChatScreen(
                     .padding(padding),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Loading plans…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Setting the table…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             LazyColumn(
@@ -210,6 +219,12 @@ fun ChatScreen(
                         is ChatItem.MealItem -> "i-${item.invitation.id}"
                     }
                 }) { index ->
+                    val itemModifier = Modifier.animateItem(
+                        fadeInSpec = if (reducedMotion) null else tween(220),
+                        placementSpec = if (reducedMotion) null else spring(stiffness = Spring.StiffnessMediumLow),
+                        fadeOutSpec = if (reducedMotion) null else tween(150)
+                    )
+                    Box(modifier = itemModifier) {
                     when (val item = items[index]) {
                         is ChatItem.TextItem -> {
                             val sender = state.profiles[item.message.senderId]
@@ -237,99 +252,117 @@ fun ChatScreen(
                             )
                         }
                     }
+                    }
                 }
             }
         }
     }
 
     menuMessage?.let { msg ->
-        AlertDialog(
-            onDismissRequest = { menuMessage = null },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("Message", fontWeight = FontWeight.Black) },
-            text = {
-                Column {
-                    TextButton(
-                        onClick = { editTarget = msg; menuMessage = null },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Filled.Edit, contentDescription = null, tint = PickleGreen, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Edit message", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                    }
-                    TextButton(
-                        onClick = { deleteTarget = msg; menuMessage = null },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Filled.Delete, contentDescription = null, tint = PickleCoral, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Delete message", color = PickleCoral, fontWeight = FontWeight.SemiBold)
-                    }
+        PickleDialog(
+            onDismiss = { menuMessage = null },
+            title = "Message options",
+            icon = Icons.Filled.MoreVert,
+            dismissText = "Cancel"
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { editTarget = msg; menuMessage = null }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text("Edit message", fontWeight = FontWeight.SemiBold)
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { menuMessage = null }) { Text("Cancel") }
             }
-        )
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { deleteTarget = msg; menuMessage = null }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "Delete message",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
     }
 
     editTarget?.let { target ->
         var text by remember(target.id) { mutableStateOf(target.body) }
-        AlertDialog(
-            onDismissRequest = { editTarget = null },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("Edit message", fontWeight = FontWeight.Black) },
-            text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    placeholder = { Text("Message") },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+        PickleDialog(
+            onDismiss = { editTarget = null },
+            title = "Edit message",
+            icon = Icons.Filled.Edit,
+            confirmText = "Save",
+            onConfirm = {
+                if (text.isNotBlank()) {
+                    viewModel.editMessage(target.id, text)
+                    editTarget = null
+                }
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (text.isNotBlank()) {
-                            viewModel.editMessage(target.id, text)
-                            editTarget = null
-                        }
-                    },
-                    enabled = text.isNotBlank() && text != target.body,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = PickleGreen)
-                ) { Text("Save", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { editTarget = null }) { Text("Cancel") }
-            }
-        )
+            confirmEnabled = text.isNotBlank() && text != target.body,
+            dismissText = "Cancel"
+        ) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text("Message") },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("Delete message?", fontWeight = FontWeight.Black) },
-            text = { Text("Everyone will see it as deleted. This can't be undone.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.deleteMessage(target.id)
-                        deleteTarget = null
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = PickleCoral)
-                ) { Text("Delete", fontWeight = FontWeight.Bold) }
+        PickleDialog(
+            onDismiss = { deleteTarget = null },
+            title = "Delete message?",
+            icon = Icons.Filled.Delete,
+            iconTint = MaterialTheme.colorScheme.error,
+            confirmText = "Delete",
+            confirmColor = MaterialTheme.colorScheme.error,
+            onConfirm = {
+                viewModel.deleteMessage(target.id)
+                deleteTarget = null
             },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
-            }
-        )
+            dismissText = "Cancel"
+        ) {
+            Text(
+                text = "It will show as deleted for everyone. You can't undo this.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
     }
 
     if (showGroupInfo && isGroup) {
@@ -472,11 +505,12 @@ private fun MealCard(
     val expired = expiresAt <= now
     val meal = invitation.mealType.replaceFirstChar { it.uppercase() }
     val gradient = when (invitation.mealType) {
-        "breakfast" -> listOf(Color(0xFFF2A900), PickleSun)
-        "lunch" -> listOf(PickleCoral, Color(0xFFFFA36C))
-        else -> listOf(Color(0xFF7B6BEF), PickleLilac)
+        "breakfast" -> listOf(Color(0xFF7C4A00), Color(0xFF9A5F00))
+        "lunch" -> listOf(Color(0xFFA93327), Color(0xFFBF4334))
+        else -> listOf(Color(0xFF40348F), Color(0xFF5A4ABB))
     }
     val myResponse = responses.firstOrNull { it.userId == myId }?.response
+    val reduced = rememberReducedMotion()
 
     Box(
         modifier = Modifier
@@ -496,14 +530,14 @@ private fun MealCard(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isMine) "You're rallying for $meal!" else "Let's go for ${invitation.mealType}!",
+                        text = if (isMine) "Your $meal plan is on!" else "Let's go for ${invitation.mealType}!",
                         color = Color.White,
                         fontWeight = FontWeight.Black,
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
                         text = "${if (isMine) "You" else senderName} · ${if (expired) "Expired" else formatRemaining(expiresAt, now)}",
-                        color = Color.White.copy(alpha = 0.88f),
+                        color = Color.White.copy(alpha = 0.94f),
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
@@ -519,12 +553,24 @@ private fun MealCard(
                     rowOptions.forEach { key ->
                         val selected = myResponse == key
                         val tint = if (selected) PickleInk else Color.White
+                        val chipScale by animateFloatAsState(
+                            targetValue = if (selected) 1.03f else 1f,
+                            animationSpec = if (reduced) snap() else spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            ),
+                            label = "chip_scale"
+                        )
                         Row(
                             modifier = Modifier
                                 .weight(1f)
+                                .graphicsLayer {
+                                    scaleX = chipScale
+                                    scaleY = chipScale
+                                }
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (selected) Color.White else Color.White.copy(alpha = 0.18f)
+                                    if (selected) Color.White else Color.White.copy(alpha = 0.20f)
                                 )
                                 .clickable(enabled = !expired && myId != null) { onRespond(key) }
                                 .padding(vertical = 10.dp),
@@ -587,7 +633,7 @@ private fun MealCard(
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = "This invite expired — start a new one!",
+                        text = "This invite expired. Start a new one.",
                         color = Color.White.copy(alpha = 0.9f),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
@@ -630,7 +676,7 @@ private fun ChatInputBar(
                 OutlinedTextField(
                     value = input,
                     onValueChange = onInputChange,
-                    placeholder = { Text("Say something…") },
+                    placeholder = { Text("Type a message") },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(20.dp),
                     maxLines = 4
@@ -696,107 +742,104 @@ private fun GroupInfoDialog(
     val memberIds = state.members.map { it.id }.toSet()
     val addable = state.allProfiles.filter { it.id !in memberIds }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(28.dp),
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.Groups,
-                    contentDescription = null,
-                    tint = PickleGreen,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("Crew details", fontWeight = FontWeight.Black)
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("Group name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
+    PickleDialog(
+        onDismiss = onDismiss,
+        title = "Group details",
+        icon = Icons.Filled.Groups,
+        dismissText = "Done",
+        onDismissAction = onDismiss
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = 400.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Group name") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { onRename(name) },
+                enabled = name.isNotBlank(),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = PickleGreen),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Save name", fontWeight = FontWeight.Bold) }
+
+            Spacer(Modifier.height(18.dp))
+            Text("People (${state.members.size})", fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(4.dp))
+            state.members.forEach { member ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PickleAvatar(name = member.displayName, size = 34.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = member.displayName + if (member.id == state.myId) " (you)" else "",
+                        modifier = Modifier.weight(1f),
+                        fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = { onRename(name) },
-                        enabled = name.isNotBlank(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = PickleGreen)
-                    ) { Text("Save") }
+                    if (member.id != state.myId) {
+                        TextButton(onClick = { onRemove(member.id) }) {
+                            Text(
+                                "Remove",
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
+            }
+            if (addable.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                Text("Members (${state.members.size})", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                state.members.forEach { member ->
+                Text("Add someone", fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(4.dp))
+                addable.forEach { profile ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 3.dp),
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PickleAvatar(name = member.displayName, size = 34.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = member.displayName + if (member.id == state.myId) " (you)" else "",
-                            modifier = Modifier.weight(1f),
-                            fontWeight = FontWeight.Medium
-                        )
-                        if (member.id != state.myId) {
-                            TextButton(onClick = { onRemove(member.id) }) {
-                                Text("Remove", color = PickleCoral, fontSize = 12.sp)
-                            }
+                        PickleAvatar(name = profile.displayName, size = 34.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(profile.displayName, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = { onAdd(profile.id) }) {
+                            Text("Add", color = PickleGreen, fontWeight = FontWeight.Bold)
                         }
                     }
-                }
-                if (addable.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text("Add a friend", fontWeight = FontWeight.Bold)
-                    addable.forEach { profile ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            PickleAvatar(name = profile.displayName, size = 34.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(profile.displayName, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { onAdd(profile.id) }) {
-                                Text("Add", color = PickleGreen, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = onLeave,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(
-                        Icons.Filled.Logout,
-                        contentDescription = null,
-                        tint = PickleCoral,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Leave group", color = PickleCoral, fontWeight = FontWeight.Bold)
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            Spacer(Modifier.height(18.dp))
+            OutlinedButton(
+                onClick = onLeave,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+            ) {
+                Icon(
+                    Icons.Filled.Logout,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Leave group",
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
-    )
+    }
 }

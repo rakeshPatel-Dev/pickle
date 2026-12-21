@@ -27,19 +27,19 @@ object NotificationHelper {
             CHANNEL_MESSAGES,
             "Messages",
             NotificationManager.IMPORTANCE_HIGH
-        ).apply { description = "New messages from your Pickle friends" }
+        ).apply { description = "New messages from your friends" }
 
         val invitations = NotificationChannel(
             CHANNEL_INVITATIONS,
             "Meal plans",
             NotificationManager.IMPORTANCE_HIGH
-        ).apply { description = "Meal invitations and responses" }
+        ).apply { description = "Meal invites and answers" }
 
         val service = NotificationChannel(
             CHANNEL_SERVICE,
-            "Pickle background",
+            "Always on",
             NotificationManager.IMPORTANCE_LOW
-        ).apply { description = "Keeps Pickle listening for plans" }
+        ).apply { description = "Keeps Pickle ready for meal plans" }
 
         manager.createNotificationChannels(listOf(messages, invitations, service))
     }
@@ -106,8 +106,8 @@ object NotificationHelper {
         return NotificationCompat.Builder(context, CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
             .setLargeIcon(largeIcon(context))
-            .setContentTitle("Pickle is listening")
-            .setContentText("Meal plans and messages will ping you here.")
+            .setContentTitle("Pickle is ready")
+            .setContentText("Meal plans and messages will come through here.")
             .setOngoing(true)
             .setContentIntent(pending)
             .setPriority(NotificationCompat.PRIORITY_LOW)

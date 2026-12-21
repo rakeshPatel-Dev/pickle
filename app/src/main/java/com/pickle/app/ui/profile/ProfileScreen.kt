@@ -141,7 +141,7 @@ fun ProfileScreen(
                         Text("PICKLE2026", fontWeight = FontWeight.Black, color = PickleGreen)
                     }
                     Text(
-                        text = "Share this with your 4 friends so they can join Pickle.",
+                        text = "Send this to your friends so they can join.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -162,11 +162,11 @@ fun ProfileScreen(
                 Icon(
                     Icons.Filled.Logout,
                     contentDescription = null,
-                    tint = PickleCoral,
+                    tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("Log out", color = PickleCoral, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Log out", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
             Spacer(Modifier.height(20.dp))
         }

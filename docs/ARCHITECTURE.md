@@ -122,9 +122,11 @@ Trade-off: the foreground service shows an ongoing low-priority notification ("P
 
 ## 6. UI / design
 
-- Cream background, pickle-green gradients, sunny/coral/lilac meal cards, rounded 24–28dp cards and pill buttons.
-- Avatars are generated locally from the name (colour hash + initial) — no profile pictures in v1.
-- Meal invitations use large emoji, countdown text and big tap targets for one-handed use while walking to the mess.
+- Cream background, pickle-green gradients, deep amber/tomato/indigo meal cards with white text for strong contrast, rounded 24–28dp cards and pill buttons. Avatars use a dark, colour-safe palette with white initials.
+- Avatars are generated locally from the name (colour hash + initial); no profile pictures in v1.
+- Meal invitations use Material icons, countdown text and big tap targets for one-handed use while walking to the mess.
+- Dialogs all share `PickleDialog`: icon + title header, body content, then a separated action row (Cancel / primary action). Used for new group, group details, message options, edit and delete.
+- Playful motion: logo sway on Auth, logo pulse on splash, list items animate in/out, selected meal response chips spring-bounce. `rememberReducedMotion()` reads `Settings.Global.ANIMATOR_DURATION_SCALE`; when 0 (Android "Remove animations") all custom animations are disabled/snapped.
 - Dark theme uses deep green-black surfaces; follows system setting.
 
 ---

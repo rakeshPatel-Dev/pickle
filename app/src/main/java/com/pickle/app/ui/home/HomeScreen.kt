@@ -11,18 +11,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,6 +63,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.pickle.app.data.Profile
 import com.pickle.app.ui.components.PickleAvatar
+import com.pickle.app.ui.components.PickleDialog
+import com.pickle.app.util.rememberReducedMotion
 import com.pickle.app.ui.theme.PickleGreen
 import com.pickle.app.ui.theme.PickleGreenDark
 import com.pickle.app.ui.theme.PickleGreenLight
@@ -71,6 +78,7 @@ fun HomeScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val reducedMotion = rememberReducedMotion()
     var showGroupDialog by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
@@ -144,13 +152,13 @@ fun HomeScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Your crew",
+                                        text = "The crew",
                                         color = Color.White,
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Black
                                     )
                                     Text(
-                                        text = "${state.friends.size + 1} of 5 pickle pals · tap a face to say hi",
+                                        text = "${state.friends.size + 1} of 5 at the table. Tap a face to say hi.",
                                         color = PickleGreenLight,
                                         style = MaterialTheme.typography.bodySmall
                                     )
@@ -162,22 +170,30 @@ fun HomeScreen(
                                 ) {
                                     Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Group", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text("New group", color = Color.White, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Spacer(Modifier.height(12.dp))
                             if (state.friends.isEmpty()) {
                                 Text(
-                                    text = "No friends yet — share the invite code!",
+                                    text = "No one else is here yet. Share the invite code.",
                                     color = PickleGreenLight,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             } else {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     items(state.friends, key = { it.id }) { friend ->
-                                        FriendBubble(friend = friend, onClick = {
-                                            viewModel.startDirect(friend.id) { id -> onOpenChat(id) }
-                                        })
+                                        FriendBubble(
+                                            friend = friend,
+                                            modifier = Modifier.animateItem(
+                                                fadeInSpec = if (reducedMotion) null else tween(220),
+                                                placementSpec = if (reducedMotion) null else spring(stiffness = Spring.StiffnessMediumLow),
+                                                fadeOutSpec = if (reducedMotion) null else tween(150)
+                                            ),
+                                            onClick = {
+                                                viewModel.startDirect(friend.id) { id -> onOpenChat(id) }
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -189,7 +205,7 @@ fun HomeScreen(
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "Plans & chats",
+                        text = "Plans and chats",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.weight(1f)
@@ -212,15 +228,28 @@ fun HomeScreen(
                                 .padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(Icons.Filled.Restaurant, contentDescription = null, tint = PickleGreen, modifier = Modifier.size(44.dp))
-                            Spacer(Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .background(MaterialTheme.colorScheme.primaryContainer, androidx.compose.foundation.shape.CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.Restaurant,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
                             Text(
-                                text = "No plans yet!",
-                                fontWeight = FontWeight.Bold,
+                                text = "Nothing cooking yet",
+                                fontWeight = FontWeight.ExtraBold,
                                 style = MaterialTheme.typography.titleMedium
                             )
+                            Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Tap a friend above or make a group to start coordinating meals.",
+                                text = "Tap a friend or start a group to make the first plan.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -231,7 +260,15 @@ fun HomeScreen(
             }
 
             items(state.summaries, key = { it.conversation.id }) { summary ->
-                ConversationCard(summary = summary, onClick = { onOpenChat(summary.conversation.id) })
+                ConversationCard(
+                    summary = summary,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = if (reducedMotion) null else tween(220),
+                        placementSpec = if (reducedMotion) null else spring(stiffness = Spring.StiffnessMediumLow),
+                        fadeOutSpec = if (reducedMotion) null else tween(150)
+                    ),
+                    onClick = { onOpenChat(summary.conversation.id) }
+                )
             }
         }
     }
@@ -251,10 +288,10 @@ fun HomeScreen(
 }
 
 @Composable
-private fun FriendBubble(friend: Profile, onClick: () -> Unit) {
+private fun FriendBubble(friend: Profile, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .clickable { onClick() }
             .padding(4.dp)
@@ -272,9 +309,9 @@ private fun FriendBubble(friend: Profile, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ConversationCard(summary: ConversationSummary, onClick: () -> Unit) {
+private fun ConversationCard(summary: ConversationSummary, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable { onClick() },
         shape = RoundedCornerShape(24.dp),
@@ -355,72 +392,66 @@ private fun NewGroupDialog(
 ) {
     var name by remember { mutableStateOf("") }
     val selected = remember { mutableStateOf(setOf<String>()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(28.dp),
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Groups, contentDescription = null, tint = PickleGreen, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("New crew", fontWeight = FontWeight.Black)
-            }
-        },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Group name") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(10.dp))
-                if (friends.isEmpty()) {
-                    Text("No other friends have joined yet.")
-                }
+    PickleDialog(
+        onDismiss = onDismiss,
+        title = "New group",
+        icon = Icons.Filled.Groups,
+        confirmText = "Create group",
+        onConfirm = { onCreate(name, selected.value.toList()) },
+        confirmEnabled = name.isNotBlank(),
+        dismissText = "Cancel"
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Group name") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "Who's coming?",
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleSmall
+        )
+        Spacer(Modifier.height(4.dp))
+        if (friends.isEmpty()) {
+            Text(
+                text = "No one else has joined yet.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 friends.forEach { friend ->
+                    val checked = friend.id in selected.value
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable {
-                                selected.value = if (friend.id in selected.value) {
-                                    selected.value - friend.id
-                                } else {
-                                    selected.value + friend.id
-                                }
+                                selected.value = if (checked) selected.value - friend.id else selected.value + friend.id
                             }
+                            .padding(vertical = 2.dp)
                     ) {
                         Checkbox(
-                            checked = friend.id in selected.value,
+                            checked = checked,
                             onCheckedChange = {
-                                selected.value = if (friend.id in selected.value) {
-                                    selected.value - friend.id
-                                } else {
-                                    selected.value + friend.id
-                                }
+                                selected.value = if (checked) selected.value - friend.id else selected.value + friend.id
                             }
                         )
-                        PickleAvatar(name = friend.displayName, size = 32.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(friend.displayName, fontWeight = FontWeight.Medium)
+                        PickleAvatar(name = friend.displayName, size = 34.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(friend.displayName, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onCreate(name, selected.value.toList()) },
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PickleGreen)
-            ) {
-                Text("Create", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
-    )
+    }
 }

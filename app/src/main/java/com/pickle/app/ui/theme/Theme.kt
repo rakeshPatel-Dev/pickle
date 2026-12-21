@@ -18,6 +18,9 @@ private val DarkColorScheme = darkColorScheme(
     secondary = PickleSun,
     onSecondary = Color(0xFF3F2E00),
     tertiary = PickleCoral,
+    onTertiary = Color.White,
+    error = Color(0xFFF2B8B5),
+    onError = Color(0xFF601410),
     background = PickleCreamDark,
     onBackground = PickleInkDark,
     surface = PickleCardDark,
@@ -35,13 +38,16 @@ private val LightColorScheme = lightColorScheme(
     secondary = PickleSun,
     onSecondary = PickleInk,
     tertiary = PickleCoral,
+    onTertiary = Color.White,
+    error = Color(0xFFA8271C),
+    onError = Color.White,
     background = PickleCream,
     onBackground = PickleInk,
     surface = PickleCard,
     onSurface = PickleInk,
     surfaceVariant = Color(0xFFF1F6EA),
     onSurfaceVariant = PickleInkSoft,
-    outline = Color(0xFFD5E0C8)
+    outline = Color(0xFFC9D6BC)
 )
 
 private val PickleShapes = Shapes(

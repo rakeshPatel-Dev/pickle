@@ -100,7 +100,7 @@ class PickleRealtimeService : Service() {
                     this@PickleRealtimeService,
                     inv.id,
                     nameOf(inv.senderId),
-                    "is heading for ${inv.mealType} — tap to join!",
+                    "is heading for ${inv.mealType}. Tap to join.",
                     inv.conversationId
                 )
             }

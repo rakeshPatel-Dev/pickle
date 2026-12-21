@@ -74,10 +74,10 @@ class AuthRepository @Inject constructor(
         }.getOrNull().orEmpty()
 
         return when {
-            message.contains("INVALID_INVITE_CODE") -> "That invite code isn't right. Ask the group for it!"
-            message.contains("USER_LIMIT_REACHED") -> "Pickle is full — only 5 friends can join."
+            message.contains("INVALID_INVITE_CODE") -> "That invite code isn't right. Ask the crew for it."
+            message.contains("USER_LIMIT_REACHED") -> "Pickle is full. Only 5 friends can join."
             message.contains("USERNAME_TAKEN") || message.contains("duplicate key") -> "That username is already taken."
-            message.contains("INVALID_USERNAME") -> "Username must be 3–20 characters: a–z, 0–9 or _."
+            message.contains("INVALID_USERNAME") -> "Use 3 to 20 letters, numbers or underscores."
             message.contains("weak", ignoreCase = true) || message.contains("password", ignoreCase = true) ->
                 "Password is too weak. Use at least 6 characters."
             message.isBlank() -> "Could not create the account. Try again."
