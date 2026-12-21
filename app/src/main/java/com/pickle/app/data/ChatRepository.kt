@@ -116,6 +116,13 @@ class ChatRepository @Inject constructor(
             }
             .decodeSingle()
 
+    suspend fun fetchInvitationsFor(conversationIds: List<String>): List<MealInvitation> {
+        if (conversationIds.isEmpty()) return emptyList()
+        return supabase.from("meal_invitations")
+            .select { filter { isIn("conversation_id", conversationIds) } }
+            .decodeList()
+    }
+
     suspend fun fetchInvitations(conversationId: String, limit: Long = 100): List<MealInvitation> =
         supabase.from("meal_invitations")
             .select {

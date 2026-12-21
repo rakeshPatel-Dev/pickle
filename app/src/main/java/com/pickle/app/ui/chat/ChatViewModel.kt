@@ -10,10 +10,13 @@ import com.pickle.app.data.InvitationResponse
 import com.pickle.app.data.MealInvitation
 import com.pickle.app.data.Message
 import com.pickle.app.data.Profile
+import com.pickle.app.data.ReadReceiptEvent
 import com.pickle.app.data.TypingEvent
 import com.pickle.app.data.local.ChatCache
 import com.pickle.app.data.local.OfflineCache
 import com.pickle.app.data.local.OutboxManager
+import com.pickle.app.util.ActiveChat
+import com.pickle.app.util.PresenceManager
 import com.pickle.app.util.friendlyError
 import com.pickle.app.util.isOfflineError
 import com.pickle.app.util.isWithinEditWindow
@@ -67,12 +70,14 @@ class ChatViewModel @Inject constructor(
     private val supabase: SupabaseClient,
     private val offlineCache: OfflineCache,
     private val outbox: OutboxManager,
-    private val sendSound: SendSound
+    private val sendSound: SendSound,
+    presenceManager: PresenceManager
 ) : ViewModel() {
 
     val conversationId: String = savedStateHandle.get<String>("conversationId") ?: ""
     private val _state = MutableStateFlow(ChatUiState(myId = authRepository.currentUserId()))
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
+    val onlineUsers: StateFlow<Set<String>> = presenceManager.onlineUsers
     private var channelId: String? = null
     private var realtimeChannel: RealtimeChannel? = null
     private var typingSentAt = 0L
@@ -128,7 +133,7 @@ class ChatViewModel @Inject constructor(
                         responses = responses.values.flatten()
                     )
                 )
-                runCatching { chatRepository.markConversationRead(conversationId) }
+                markReadAndBroadcast()
             }.onFailure { e ->
                 val cached = offlineCache.loadChat(conversationId)
                 val pending = outbox.pendingFor(conversationId)
@@ -192,7 +197,7 @@ class ChatViewModel @Inject constructor(
                     sendSound.play()
                     _state.update { s ->
                         s.copy(
-                            messages = (s.messages.filterNot { it.id == localId } + msg)
+                            messages = (s.messages.filterNot { it.id == localId || it.id == msg.id } + msg)
                                 .sortedBy { it.createdAt }
                         )
                     }
@@ -229,79 +234,172 @@ class ChatViewModel @Inject constructor(
     }
 
     fun editMessage(messageId: String, body: String) {
+        if (messageId.startsWith("local-")) return
         val text = body.trim()
         if (text.isEmpty()) return
-        val sentAt = _state.value.messages.firstOrNull { it.id == messageId }
-            ?.let { parseTimestamp(it.createdAt) }
-        if (sentAt != null && !isWithinEditWindow(sentAt, System.currentTimeMillis())) {
+        val original = _state.value.messages.firstOrNull { it.id == messageId } ?: return
+        val sentAt = parseTimestamp(original.createdAt)
+        if (!isWithinEditWindow(sentAt, System.currentTimeMillis())) {
             _state.update { it.copy(error = "Too late to edit — messages can be changed for 2 minutes.") }
             return
+        }
+        val editedAt = OffsetDateTime.now(ZoneOffset.UTC).toString()
+        _state.update { s ->
+            s.copy(messages = s.messages.map {
+                if (it.id == messageId) it.copy(body = text, editedAt = editedAt) else it
+            })
         }
         viewModelScope.launch {
             runCatching { chatRepository.editMessage(messageId, text) }
                 .onSuccess { upsertMessage(it) }
-                .onFailure { e -> _state.update { it.copy(error = friendlyError(e, "Could not edit message")) } }
+                .onFailure { e ->
+                    upsertMessage(original)
+                    _state.update { it.copy(error = friendlyError(e, "Could not edit message")) }
+                }
         }
     }
 
     fun deleteMessage(messageId: String) {
+        if (messageId.startsWith("local-")) return
+        val original = _state.value.messages.firstOrNull { it.id == messageId } ?: return
+        val deletedAt = OffsetDateTime.now(ZoneOffset.UTC).toString()
+        _state.update { s ->
+            s.copy(messages = s.messages.map {
+                if (it.id == messageId) it.copy(body = "", deletedAt = deletedAt) else it
+            })
+        }
         viewModelScope.launch {
             runCatching { chatRepository.deleteMessage(messageId) }
                 .onSuccess { upsertMessage(it) }
-                .onFailure { e -> _state.update { it.copy(error = friendlyError(e, "Could not delete message")) } }
+                .onFailure { e ->
+                    upsertMessage(original)
+                    _state.update { it.copy(error = friendlyError(e, "Could not delete message")) }
+                }
         }
     }
 
     fun sendInvitation(mealType: String) {
         val myId = _state.value.myId ?: return
         if (_state.value.sending) return
+        val localId = "local-inv-${UUID.randomUUID()}"
+        val now = OffsetDateTime.now(ZoneOffset.UTC)
+        val optimistic = MealInvitation(
+            id = localId,
+            conversationId = conversationId,
+            senderId = myId,
+            mealType = mealType,
+            scheduledFor = null,
+            expiresAt = now.plusMinutes(20).toString(),
+            createdAt = now.toString()
+        )
+        addInvitation(optimistic)
         _state.update { it.copy(sending = true) }
         viewModelScope.launch {
             runCatching { chatRepository.sendInvitation(conversationId, myId, mealType) }
                 .onSuccess { inv ->
-                    addInvitation(inv)
-                    _state.update { it.copy(sending = false) }
+                    _state.update { s ->
+                        s.copy(
+                            invitations = (s.invitations.filterNot { it.id == localId || it.id == inv.id } + inv)
+                                .sortedBy { it.createdAt },
+                            sending = false
+                        )
+                    }
                 }
                 .onFailure { e ->
-                    _state.update { it.copy(sending = false, error = friendlyError(e, "Invite failed to send")) }
+                    _state.update { s ->
+                        s.copy(
+                            invitations = s.invitations.filterNot { it.id == localId },
+                            sending = false,
+                            error = friendlyError(e, "Invite failed to send")
+                        )
+                    }
                 }
         }
     }
 
     fun respond(invitationId: String, response: String) {
         val myId = _state.value.myId ?: return
+        val previous = _state.value.responses[invitationId]
+            ?.firstOrNull { it.userId == myId }
+        upsertResponse(
+            InvitationResponse(
+                invitationId = invitationId,
+                userId = myId,
+                response = response,
+                updatedAt = OffsetDateTime.now(ZoneOffset.UTC).toString()
+            )
+        )
         viewModelScope.launch {
             runCatching { chatRepository.respond(invitationId, myId, response) }
                 .onSuccess { upsertResponse(it) }
-                .onFailure { e -> _state.update { it.copy(error = friendlyError(e, "Could not save your reply")) } }
+                .onFailure { e ->
+                    _state.update { s ->
+                        val remaining = s.responses[invitationId].orEmpty()
+                            .filterNot { it.userId == myId }
+                        val restored = if (previous != null) remaining + previous else remaining
+                        s.copy(
+                            responses = if (restored.isEmpty()) s.responses - invitationId
+                            else s.responses + (invitationId to restored),
+                            error = friendlyError(e, "Could not save your reply")
+                        )
+                    }
+                }
         }
     }
 
     fun addMember(userId: String) {
+        val profile = _state.value.allProfiles.firstOrNull { it.id == userId }
+        if (profile != null) {
+            _state.update { s ->
+                s.copy(members = (s.members + profile).distinctBy { it.id })
+            }
+        }
         viewModelScope.launch {
             runCatching {
                 chatRepository.addGroupMember(conversationId, userId)
                 refreshMembers()
-            }.onFailure { e -> _state.update { it.copy(error = friendlyError(e, "Could not add member")) } }
+            }.onFailure { e ->
+                if (profile != null) {
+                    _state.update { s -> s.copy(members = s.members.filterNot { it.id == userId }) }
+                }
+                _state.update { it.copy(error = friendlyError(e, "Could not add member")) }
+            }
         }
     }
 
     fun removeMember(userId: String) {
+        val removed = _state.value.members.firstOrNull { it.id == userId }
+        _state.update { s -> s.copy(members = s.members.filterNot { it.id == userId }) }
         viewModelScope.launch {
             runCatching {
                 chatRepository.removeGroupMember(conversationId, userId)
                 refreshMembers()
-            }.onFailure { e -> _state.update { it.copy(error = friendlyError(e, "Could not remove member")) } }
+            }.onFailure { e ->
+                if (removed != null) {
+                    _state.update { s ->
+                        s.copy(members = (s.members + removed).sortedBy { it.displayName })
+                    }
+                }
+                _state.update { it.copy(error = friendlyError(e, "Could not remove member")) }
+            }
         }
     }
 
     fun renameGroup(name: String) {
         if (name.isBlank()) return
+        val trimmed = name.trim()
+        val previous = _state.value.conversation
+        _state.update { it.copy(conversation = it.conversation?.copy(name = trimmed)) }
         viewModelScope.launch {
-            runCatching {
-                chatRepository.renameGroup(conversationId, name.trim())
-                load()
-            }.onFailure { e -> _state.update { it.copy(error = friendlyError(e, "Could not rename group")) } }
+            runCatching { chatRepository.renameGroup(conversationId, trimmed) }
+                .onFailure { e ->
+                    _state.update {
+                        it.copy(
+                            conversation = previous ?: it.conversation,
+                            error = friendlyError(e, "Could not rename group")
+                        )
+                    }
+                }
         }
     }
 
@@ -315,6 +413,16 @@ class ChatViewModel @Inject constructor(
     }
 
     fun clearError() = _state.update { it.copy(error = null) }
+
+    private suspend fun markReadAndBroadcast() {
+        val myId = authRepository.currentUserId() ?: return
+        runCatching { chatRepository.markConversationRead(conversationId) }
+        val now = System.currentTimeMillis()
+        _state.update { s ->
+            s.copy(readAt = s.readAt + (myId to maxOf(s.readAt[myId] ?: 0L, now)))
+        }
+        runCatching { realtimeChannel?.broadcast("read", ReadReceiptEvent(myId, now)) }
+    }
 
     private suspend fun refreshMembers() {
         val allProfiles = authRepository.fetchProfiles()
@@ -370,6 +478,7 @@ class ChatViewModel @Inject constructor(
                 }
                 realtimeChannel = channel
                 val typingEvents = channel.broadcastFlow<TypingEvent>("typing")
+                val readEvents = channel.broadcastFlow<ReadReceiptEvent>("read")
                 val messages = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
                     table = "messages"
                     filter("conversation_id", io.github.jan.supabase.postgrest.query.filter.FilterOperator.EQ, conversationId)
@@ -397,8 +506,10 @@ class ChatViewModel @Inject constructor(
                                 else -> null
                             } ?: return@collect
                             upsertMessage(msg)
-                            if (action is PostgresAction.Insert && msg.senderId != myId) {
-                                runCatching { chatRepository.markConversationRead(conversationId) }
+                            if (action is PostgresAction.Insert && msg.senderId != myId &&
+                                ActiveChat.isViewing(conversationId)
+                            ) {
+                                markReadAndBroadcast()
                             }
                         }
                     }
@@ -443,11 +554,21 @@ class ChatViewModel @Inject constructor(
                         }
                     }
                     launch(start = CoroutineStart.UNDISPATCHED) {
+                        readEvents.collect { ev ->
+                            if (ev.userId == myId) return@collect
+                            _state.update { s ->
+                                s.copy(readAt = s.readAt + (ev.userId to maxOf(s.readAt[ev.userId] ?: 0L, ev.readAt)))
+                            }
+                            runCatching { refreshMembers() }
+                        }
+                    }
+                    launch(start = CoroutineStart.UNDISPATCHED) {
                         var joinedOnce = false
                         channel.status.collect { status ->
                             if (status == RealtimeChannel.Status.SUBSCRIBED) {
                                 // Reconnected: refetch anything the socket missed while it was down.
                                 if (joinedOnce) load()
+                                else markReadAndBroadcast()
                                 joinedOnce = true
                             }
                         }
