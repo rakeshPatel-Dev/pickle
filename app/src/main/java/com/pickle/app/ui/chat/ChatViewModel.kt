@@ -10,6 +10,7 @@ import com.pickle.app.data.InvitationResponse
 import com.pickle.app.data.MealInvitation
 import com.pickle.app.data.Message
 import com.pickle.app.data.Profile
+import com.pickle.app.data.TypingEvent
 import com.pickle.app.data.local.ChatCache
 import com.pickle.app.data.local.OfflineCache
 import com.pickle.app.data.local.OutboxManager
@@ -17,17 +18,18 @@ import com.pickle.app.util.friendlyError
 import com.pickle.app.util.isOfflineError
 import com.pickle.app.util.isWithinEditWindow
 import com.pickle.app.util.parseTimestamp
+import com.pickle.app.util.SendSound
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.RealtimeChannel
+import io.github.jan.supabase.realtime.broadcast
+import io.github.jan.supabase.realtime.broadcastFlow
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.decodeRecordOrNull
 import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +41,8 @@ import java.time.ZoneOffset
 import java.util.UUID
 import javax.inject.Inject
 
+private const val TYPING_THROTTLE_MS = 2_000L
+
 data class ChatUiState(
     val loading: Boolean = true,
     val conversation: Conversation? = null,
@@ -48,6 +52,8 @@ data class ChatUiState(
     val messages: List<Message> = emptyList(),
     val invitations: List<MealInvitation> = emptyList(),
     val responses: Map<String, List<InvitationResponse>> = emptyMap(),
+    val typing: Map<String, Long> = emptyMap(),
+    val readAt: Map<String, Long> = emptyMap(),
     val myId: String? = null,
     val sending: Boolean = false,
     val error: String? = null
@@ -60,13 +66,17 @@ class ChatViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
     private val supabase: SupabaseClient,
     private val offlineCache: OfflineCache,
-    private val outbox: OutboxManager
+    private val outbox: OutboxManager,
+    private val sendSound: SendSound
 ) : ViewModel() {
 
     val conversationId: String = savedStateHandle.get<String>("conversationId") ?: ""
     private val _state = MutableStateFlow(ChatUiState(myId = authRepository.currentUserId()))
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
     private var channelId: String? = null
+    private var realtimeChannel: RealtimeChannel? = null
+    private var typingSentAt = 0L
+    private var typingWasSent = false
 
     init {
         load()
@@ -81,8 +91,9 @@ class ChatViewModel @Inject constructor(
                 val conversation = chatRepository.fetchConversation(conversationId)
                 val allProfiles = authRepository.fetchProfiles()
                 val profileMap = allProfiles.associateBy { it.id }
-                val members = chatRepository.fetchMembers(listOf(conversationId))
-                    .mapNotNull { profileMap[it.userId] }
+                val memberRows = chatRepository.fetchMembers(listOf(conversationId))
+                val members = memberRows.mapNotNull { profileMap[it.userId] }
+                val readAt = memberRows.associate { it.userId to parseTimestamp(it.lastReadAt) }
                 val messages = chatRepository.fetchMessages(conversationId)
                 val pending = outbox.pendingFor(conversationId)
                 val allMessages = (messages + pending)
@@ -97,6 +108,7 @@ class ChatViewModel @Inject constructor(
                         myId = myId,
                         conversation = conversation,
                         members = members,
+                        readAt = readAt,
                         profiles = profileMap,
                         allProfiles = allProfiles,
                         messages = allMessages,
@@ -173,9 +185,11 @@ class ChatViewModel @Inject constructor(
         _state.update { s ->
             s.copy(messages = (s.messages + pendingMessage).sortedBy { it.createdAt })
         }
+        setTyping(false)
         viewModelScope.launch {
             runCatching { chatRepository.sendMessage(conversationId, myId, text, replyToId) }
                 .onSuccess { msg ->
+                    sendSound.play()
                     _state.update { s ->
                         s.copy(
                             messages = (s.messages.filterNot { it.id == localId } + msg)
@@ -193,6 +207,24 @@ class ChatViewModel @Inject constructor(
                         )
                     }
                 }
+        }
+    }
+
+    fun setTyping(typing: Boolean) {
+        val myId = _state.value.myId ?: return
+        val channel = realtimeChannel ?: return
+        val now = System.currentTimeMillis()
+        if (typing) {
+            // At most one broadcast per throttle window while the text keeps changing.
+            if (now - typingSentAt < TYPING_THROTTLE_MS) return
+            typingSentAt = now
+            typingWasSent = true
+        } else {
+            if (!typingWasSent) return
+            typingWasSent = false
+        }
+        viewModelScope.launch {
+            runCatching { channel.broadcast("typing", TypingEvent(myId, typing)) }
         }
     }
 
@@ -287,8 +319,12 @@ class ChatViewModel @Inject constructor(
     private suspend fun refreshMembers() {
         val allProfiles = authRepository.fetchProfiles()
         val profileMap = allProfiles.associateBy { it.id }
-        val members = chatRepository.fetchMembers(listOf(conversationId)).mapNotNull { profileMap[it.userId] }
-        _state.update { it.copy(allProfiles = allProfiles, profiles = profileMap, members = members) }
+        val memberRows = chatRepository.fetchMembers(listOf(conversationId))
+        val members = memberRows.mapNotNull { profileMap[it.userId] }
+        val readAt = memberRows.associate { it.userId to parseTimestamp(it.lastReadAt) }
+        _state.update {
+            it.copy(allProfiles = allProfiles, profiles = profileMap, members = members, readAt = readAt)
+        }
     }
 
     private fun addMessage(msg: Message) = upsertMessage(msg)
@@ -319,10 +355,21 @@ class ChatViewModel @Inject constructor(
 
     private fun listenRealtime() {
         val myId = authRepository.currentUserId() ?: return
-        channelId = "pickle-chat-$conversationId-$myId-${System.nanoTime()}"
+        // Shared topic: every member of this conversation joins it, so Broadcast reaches them.
+        channelId = "conversation:$conversationId"
         viewModelScope.launch {
             runCatching {
-                val channel = supabase.channel(channelId!!)
+                // The topic is shared across members; remove this device's stale subscription so
+                // postgresChangeFlow can be registered again on a fresh channel.
+                supabase.realtime.subscriptions["realtime:${channelId!!}"]?.let { existing ->
+                    runCatching { supabase.realtime.removeChannel(existing) }
+                }
+                val channel = supabase.channel(channelId!!) {
+                    isPrivate = true
+                    broadcast { }
+                }
+                realtimeChannel = channel
+                val typingEvents = channel.broadcastFlow<TypingEvent>("typing")
                 val messages = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
                     table = "messages"
                     filter("conversation_id", io.github.jan.supabase.postgrest.query.filter.FilterOperator.EQ, conversationId)
@@ -383,19 +430,41 @@ class ChatViewModel @Inject constructor(
                             if (conv != null) _state.update { it.copy(conversation = conv) }
                         }
                     }
-                    channel.subscribe(blockUntilSubscribed = true)
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        typingEvents.collect { ev ->
+                            if (ev.userId == myId) return@collect
+                            _state.update { s ->
+                                if (ev.typing) {
+                                    s.copy(typing = s.typing + (ev.userId to System.currentTimeMillis()))
+                                } else {
+                                    s.copy(typing = s.typing - ev.userId)
+                                }
+                            }
+                        }
+                    }
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        var joinedOnce = false
+                        channel.status.collect { status ->
+                            if (status == RealtimeChannel.Status.SUBSCRIBED) {
+                                // Reconnected: refetch anything the socket missed while it was down.
+                                if (joinedOnce) load()
+                                joinedOnce = true
+                            }
+                        }
+                    }
+                    if (channel.status.value != RealtimeChannel.Status.SUBSCRIBED) {
+                        channel.subscribe(blockUntilSubscribed = true)
+                    }
                 }
             }
         }
     }
 
     override fun onCleared() {
-        // viewModelScope is already cancelled here; cleanup needs its own scope.
-        channelId?.let { id ->
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                runCatching { supabase.realtime.removeChannel(supabase.channel(id)) }
-            }
-        }
+        // The channel stays subscribed for the process: Realtime reuses channels by topic, so
+        // removing it here races with reopening the same chat. Its flow callbacks are dropped
+        // when viewModelScope cancels, and logout clears all channels.
+        realtimeChannel = null
         super.onCleared()
     }
 }

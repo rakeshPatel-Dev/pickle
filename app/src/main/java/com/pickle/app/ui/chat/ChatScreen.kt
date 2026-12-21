@@ -1,6 +1,7 @@
 package com.pickle.app.ui.chat
 
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -10,17 +11,24 @@ import android.widget.Toast
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -39,16 +47,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Logout
-import androidx.compose.material.icons.filled.Reply
+import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,18 +81,26 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -100,6 +119,14 @@ import com.pickle.app.ui.components.mealIcon
 import com.pickle.app.ui.components.responseIcon
 import com.pickle.app.ui.components.responseText
 import com.pickle.app.ui.theme.PickleCoral
+import com.pickle.app.ui.theme.PickleBubbleIn
+import com.pickle.app.ui.theme.PickleBubbleInBorder
+import com.pickle.app.ui.theme.PickleBubbleInBorderDark
+import com.pickle.app.ui.theme.PickleBubbleInDark
+import com.pickle.app.ui.theme.PickleBubbleOut
+import com.pickle.app.ui.theme.PickleBubbleOutDark
+import com.pickle.app.ui.theme.PickleBubbleOutText
+import com.pickle.app.ui.theme.PickleBubbleOutTextDark
 import com.pickle.app.ui.theme.PickleGreen
 import com.pickle.app.ui.theme.PickleInk
 import com.pickle.app.ui.theme.PickleDanger
@@ -109,12 +136,14 @@ import com.pickle.app.ui.theme.PickleSun
 import com.pickle.app.util.ActiveChat
 import com.pickle.app.util.rememberIsOnline
 import com.pickle.app.util.rememberReducedMotion
+import com.pickle.app.util.activeTypers
 import com.pickle.app.util.continuesMessageGroup
 import com.pickle.app.util.formatClock
 import com.pickle.app.util.formatDateHeader
 import com.pickle.app.util.formatRemaining
 import com.pickle.app.util.isWithinEditWindow
 import com.pickle.app.util.parseTimestamp
+import com.pickle.app.util.readByOthers
 import kotlinx.coroutines.delay
 
 private sealed interface ChatItem {
@@ -130,6 +159,23 @@ private fun ChatItem.TextItem.joinsPrevious(prev: ChatItem?): Boolean =
 private fun ChatItem.TextItem.joinsNext(next: ChatItem?): Boolean =
     next is ChatItem.TextItem &&
         continuesMessageGroup(message.senderId, ts, next.message.senderId, next.ts)
+
+// Calm off-centre dot lattice; static so it costs one draw per size change.
+private fun DrawScope.drawCalmPattern(color: Color) {
+    val step = 30.dp.toPx()
+    val dot = 1.5.dp.toPx()
+    var y = step / 2
+    var row = 0
+    while (y < size.height) {
+        var x = if (row % 2 == 0) step / 2 else step
+        while (x < size.width) {
+            drawCircle(color = color, radius = dot, center = Offset(x, y))
+            x += step
+        }
+        y += step
+        row++
+    }
+}
 
 @Composable
 fun ChatScreen(
@@ -150,6 +196,7 @@ fun ChatScreen(
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val reducedMotion = rememberReducedMotion()
     val listState = rememberLazyListState()
+    val patternDots = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f)
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -191,15 +238,18 @@ fun ChatScreen(
 
     val isGroup = state.conversation?.type == "group"
     val other = state.members.firstOrNull { it.id != myId }
+    val typers = activeTypers(state.typing, now)
+        .mapNotNull { state.profiles[it]?.displayName?.substringBefore(" ") }
     val title = if (isGroup) {
         state.conversation?.name ?: "Group"
     } else {
         other?.displayName ?: state.profiles.values.firstOrNull { it.id != myId }?.displayName ?: "Chat"
     }
-    val subtitle = if (isGroup) {
-        "${state.members.size} pickle pals"
-    } else {
-        other?.username?.let { "@$it" } ?: ""
+    val subtitle = when {
+        typers.size == 1 -> "${typers.first()} is typing…"
+        typers.size > 1 -> "${typers.take(2).joinToString(", ")} are typing…"
+        isGroup -> "${state.members.size} pickle pals"
+        else -> other?.username?.let { "@$it" } ?: ""
     }
 
     Scaffold(
@@ -225,7 +275,7 @@ fun ChatScreen(
                         state.profiles[msg.senderId]?.displayName?.substringBefore(" ") ?: "Someone"
                 } ?: "",
                 onCancelReply = { replyingTo = null },
-                onInputChange = { input = it },
+                onInputChange = { input = it; viewModel.setTyping(it.isNotBlank()) },
                 sendingInvite = state.sending,
                 onSendMessage = {
                     if (input.isNotBlank() && isOnline) {
@@ -252,6 +302,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .drawBehind { drawCalmPattern(patternDots) }
             ) {
                 if (!isOnline) {
                     OfflineBanner("You're offline. Messages will appear when you reconnect.")
@@ -346,9 +397,11 @@ fun ChatScreen(
                                             isMine = item.message.senderId == myId,
                                             isFirstInGroup = startsGroup,
                                             isLastInGroup = endsGroup,
+                                            read = readByOthers(state.readAt, myId, item.ts),
                                             replyTo = replyTarget,
                                             replyToName = replyName,
-                                            onLongPress = if (item.message.deletedAt == null) ({ menuMessage = item.message }) else null
+                                            onLongPress = if (item.message.deletedAt == null) ({ menuMessage = item.message }) else null,
+                                            onSwipeReply = if (item.message.deletedAt == null) ({ replyingTo = item.message }) else null
                                         )
                                     }
                                     is ChatItem.MealItem -> {
@@ -395,7 +448,7 @@ fun ChatScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        Icons.Filled.Reply,
+                        Icons.AutoMirrored.Filled.Reply,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
@@ -610,9 +663,11 @@ private fun MessageBubble(
     isMine: Boolean,
     isFirstInGroup: Boolean,
     isLastInGroup: Boolean,
+    read: Boolean,
     replyTo: Message?,
     replyToName: String,
-    onLongPress: (() -> Unit)? = null
+    onLongPress: (() -> Unit)? = null,
+    onSwipeReply: (() -> Unit)? = null
 ) {
     val deleted = message.deletedAt != null
     val edited = message.editedAt != null && !deleted
@@ -621,6 +676,36 @@ private fun MessageBubble(
     val a11yLabel = if (!showSender && !isMine) {
         "${sender?.displayName ?: "Someone"}: ${if (deleted) "This message was deleted" else message.body}"
     } else null
+    val dark = isSystemInDarkTheme()
+    val bubbleColor = when {
+        deleted -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+        isMine -> if (dark) PickleBubbleOutDark else PickleBubbleOut
+        else -> if (dark) PickleBubbleInDark else PickleBubbleIn
+    }
+    val bubbleText = when {
+        deleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+        isMine -> if (dark) PickleBubbleOutTextDark else PickleBubbleOutText
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val bubbleBorder = when {
+        deleted || isMine -> null
+        dark -> PickleBubbleInBorderDark
+        else -> PickleBubbleInBorder
+    }
+    val quoteAccent = when {
+        !isMine -> PickleGreen
+        dark -> PickleCoral
+        else -> PickleSun
+    }
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val reduced = rememberReducedMotion()
+    var swipeOffset by remember(message.id) { mutableFloatStateOf(0f) }
+    val swipeThreshold = with(density) { 56.dp.toPx() }
+    val swipeLimit = with(density) { 80.dp.toPx() }
+    val dragState = rememberDraggableState { delta ->
+        swipeOffset = (swipeOffset + delta * 0.6f).coerceIn(0f, swipeLimit)
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -648,80 +733,133 @@ private fun MessageBubble(
             bottomStart = if (isMine) outer else if (isLastInGroup) 6.dp else inner,
             bottomEnd = if (isMine) (if (isLastInGroup) 6.dp else inner) else outer
         )
-        val bubbleModifier = Modifier
-            .clip(bubbleShape)
-            .background(
-                when {
-                    deleted -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                    isMine -> PickleGreen
-                    else -> MaterialTheme.colorScheme.surface
-                }
-            )
-            .let { base ->
-                if (onLongPress != null) {
-                    base.combinedClickable(onClick = {}, onLongClick = onLongPress)
-                } else base
-            }
-            .padding(horizontal = 14.dp, vertical = 9.dp)
-        Box(modifier = bubbleModifier) {
-            Column {
-                if (!deleted && message.replyToId != null) {
-                    val previewColor = if (isMine) Color.White.copy(alpha = 0.88f) else
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isMine) Color.White.copy(alpha = 0.18f)
-                                else MaterialTheme.colorScheme.surfaceVariant
-                            )
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = "Replying to $replyToName",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = previewColor
-                        )
-                        Text(
-                            text = when {
-                                replyTo == null -> "Original message unavailable"
-                                replyTo.deletedAt != null -> "This message was deleted"
-                                else -> replyTo.body
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = previewColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                }
-                Text(
-                    text = if (deleted) "This message was deleted" else message.body,
-                    color = when {
-                        deleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                        isMine -> Color.White
-                        else -> MaterialTheme.colorScheme.onSurface
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontStyle = if (deleted) androidx.compose.ui.text.font.FontStyle.Italic else null
+        Box {
+            if (onSwipeReply != null) {
+                Icon(
+                    Icons.AutoMirrored.Filled.Reply,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 10.dp)
+                        .size(18.dp)
+                        .alpha((swipeOffset / swipeThreshold).coerceIn(0f, 1f))
                 )
+            }
+            val bubbleModifier = Modifier
+                .graphicsLayer { translationX = swipeOffset }
+                .then(
+                    if (onSwipeReply != null) {
+                        Modifier.draggable(
+                            state = dragState,
+                            orientation = Orientation.Horizontal,
+                            onDragStopped = {
+                                val triggered = swipeOffset >= swipeThreshold
+                                if (triggered) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSwipeReply()
+                                }
+                                animate(
+                                    initialValue = swipeOffset,
+                                    targetValue = 0f,
+                                    animationSpec = if (reduced) snap() else spring(stiffness = Spring.StiffnessMediumLow)
+                                ) { value, _ -> swipeOffset = value }
+                            }
+                        )
+                    } else Modifier
+                )
+                .clip(bubbleShape)
+                .background(bubbleColor)
+                .let { base ->
+                    if (bubbleBorder != null) base.border(1.dp, bubbleBorder, bubbleShape) else base
+                }
+                .let { base ->
+                    if (onLongPress != null) {
+                        base.combinedClickable(onClick = {}, onLongClick = onLongPress)
+                    } else base
+                }
+                .padding(horizontal = 14.dp, vertical = 9.dp)
+            Box(modifier = bubbleModifier) {
+                Column {
+                    if (!deleted && message.replyToId != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(bubbleText.copy(alpha = 0.12f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .fillMaxHeight()
+                                    .background(quoteAccent)
+                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "Replying to $replyToName",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = bubbleText.copy(alpha = 0.85f)
+                                )
+                                Text(
+                                    text = when {
+                                        replyTo == null -> "Original message unavailable"
+                                        replyTo.deletedAt != null -> "This message was deleted"
+                                        else -> replyTo.body
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = bubbleText.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Text(
+                        text = if (deleted) "This message was deleted" else message.body,
+                        color = bubbleText,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontStyle = if (deleted) androidx.compose.ui.text.font.FontStyle.Italic else null
+                    )
+                }
             }
         }
         if (showMeta) {
-            Text(
-                text = formatClock(parseTimestamp(message.createdAt)) +
-                    when {
-                        pending -> " · queued"
-                        edited -> " · edited"
-                        else -> ""
-                    },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (deleted) 0.55f else 1f),
+            val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
+                .copy(alpha = if (deleted) 0.55f else 1f)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-            )
+            ) {
+                if (pending) {
+                    Icon(
+                        Icons.Filled.Schedule,
+                        contentDescription = "Waiting to send",
+                        tint = metaColor,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(Modifier.width(3.dp))
+                }
+                Text(
+                    text = formatClock(parseTimestamp(message.createdAt)) +
+                        if (edited) " · edited" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = metaColor
+                )
+                if (isMine && !pending) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (read) Icons.Filled.DoneAll else Icons.Filled.Done,
+                        contentDescription = if (read) "Read" else "Sent",
+                        tint = if (read) PickleGreen else metaColor,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -974,16 +1112,27 @@ private fun ChatInputBar(
             if (replyingTo != null) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 8.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        modifier = Modifier.height(IntrinsicSize.Min),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 10.dp, top = 6.dp, bottom = 6.dp)
+                        ) {
                             Text(
                                 text = "Replying to $replyingToName",
                                 style = MaterialTheme.typography.labelSmall,
@@ -993,7 +1142,7 @@ private fun ChatInputBar(
                             Text(
                                 text = replyingTo.body,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

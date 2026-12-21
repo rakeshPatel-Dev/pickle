@@ -8,6 +8,7 @@ import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
+import io.github.jan.supabase.realtime.realtime
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -102,6 +103,7 @@ class AuthRepository @Inject constructor(
     }
 
     suspend fun logout() {
+        runCatching { supabase.realtime.removeAllChannels() }
         supabase.auth.signOut()
     }
 

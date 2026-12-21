@@ -10,6 +10,14 @@ import java.util.Locale
 // Consecutive messages from one person closer than this pile into one visual group.
 const val MESSAGE_GROUP_WINDOW_MS = 2 * 60_000L
 const val MESSAGE_EDIT_WINDOW_MS = 2 * 60_000L
+const val TYPING_TIMEOUT_MS = 4_000L
+
+// Others seen typing within the timeout, most recent first.
+fun activeTypers(typing: Map<String, Long>, nowMillis: Long): List<String> =
+    typing.entries
+        .filter { nowMillis - it.value in 0..TYPING_TIMEOUT_MS }
+        .sortedByDescending { it.value }
+        .map { it.key }
 
 fun continuesMessageGroup(prevSenderId: String?, prevTs: Long, senderId: String, ts: Long): Boolean =
     prevSenderId == senderId &&
@@ -20,6 +28,13 @@ fun continuesMessageGroup(prevSenderId: String?, prevTs: Long, senderId: String,
 fun isWithinEditWindow(createdAtMillis: Long, nowMillis: Long): Boolean =
     createdAtMillis > 0L && nowMillis >= createdAtMillis &&
         nowMillis - createdAtMillis <= MESSAGE_EDIT_WINDOW_MS
+
+// True when every other member's last_read_at is at or past this message.
+fun readByOthers(lastReadAt: Map<String, Long>, myId: String?, messageTs: Long): Boolean {
+    if (myId == null || messageTs <= 0L) return false
+    val others = lastReadAt.filterKeys { it != myId }.values
+    return others.isNotEmpty() && others.all { it >= messageTs }
+}
 
 fun parseTimestamp(iso: String?): Long {
     if (iso.isNullOrBlank()) return 0L

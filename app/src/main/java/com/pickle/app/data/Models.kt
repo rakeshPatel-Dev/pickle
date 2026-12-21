@@ -89,6 +89,12 @@ data class DeviceTokenUpsert(
 )
 
 @Serializable
+data class TypingEvent(
+    @SerialName("user_id") val userId: String,
+    val typing: Boolean
+)
+
+@Serializable
 data class SignUpRequest(
     val email: String,
     val password: String,
