@@ -134,7 +134,7 @@ For group conversations, delivery and read status must be tracked separately for
 
 - Reply to a specific message.
 - Copy message text.
-- Edit sent messages.
+- Edit sent messages (within 2 minutes of sending).
 - Delete sent messages.
 - Display edited-message indicators.
 - Display deleted-message placeholders where appropriate.

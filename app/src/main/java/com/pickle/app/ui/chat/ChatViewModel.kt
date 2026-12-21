@@ -15,6 +15,8 @@ import com.pickle.app.data.local.OfflineCache
 import com.pickle.app.data.local.OutboxManager
 import com.pickle.app.util.friendlyError
 import com.pickle.app.util.isOfflineError
+import com.pickle.app.util.isWithinEditWindow
+import com.pickle.app.util.parseTimestamp
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.realtime.PostgresAction
@@ -197,6 +199,12 @@ class ChatViewModel @Inject constructor(
     fun editMessage(messageId: String, body: String) {
         val text = body.trim()
         if (text.isEmpty()) return
+        val sentAt = _state.value.messages.firstOrNull { it.id == messageId }
+            ?.let { parseTimestamp(it.createdAt) }
+        if (sentAt != null && !isWithinEditWindow(sentAt, System.currentTimeMillis())) {
+            _state.update { it.copy(error = "Too late to edit — messages can be changed for 2 minutes.") }
+            return
+        }
         viewModelScope.launch {
             runCatching { chatRepository.editMessage(messageId, text) }
                 .onSuccess { upsertMessage(it) }

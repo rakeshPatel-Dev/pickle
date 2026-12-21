@@ -14,6 +14,11 @@ fun isOfflineError(e: Throwable): Boolean {
     ).any { raw.contains(it, ignoreCase = true) }
 }
 
-fun friendlyError(e: Throwable, fallback: String): String =
-    if (isOfflineError(e)) "You're offline. Check your connection and try again."
-    else e.message.orEmpty().ifBlank { fallback }
+fun friendlyError(e: Throwable, fallback: String): String {
+    val raw = e.message.orEmpty()
+    return when {
+        isOfflineError(e) -> "You're offline. Check your connection and try again."
+        raw.contains("EDIT_WINDOW_EXPIRED") -> "Too late to edit — messages can be changed for 2 minutes."
+        else -> raw.ifBlank { fallback }
+    }
+}

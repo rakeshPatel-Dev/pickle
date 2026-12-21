@@ -81,11 +81,13 @@ supabase functions deploy send-push --project-ref bvurjoitvqnakixktkhv --no-veri
 
 The app checks the latest GitHub Release (`rakeshPatel-Dev/pickle`, configurable via `GITHUB_REPO`), compares the tag (`vX.Y.Z`) with `BuildConfig.VERSION_NAME`, downloads `pickle-release.apk`, and opens the Android installer. Android still asks the user once to allow installs from Pickle.
 
-Pushing a tag like `v0.2.0` runs `.github/workflows/release.yml`, builds the signed release, and publishes the APK asset. The workflow expects these GitHub Actions secrets:
+Publish a release with:
 
-- `SUPABASE_URL`, `SUPABASE_ANON_KEY`
-- `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`
-- `GOOGLE_SERVICES_JSON_BASE64`
+```bash
+./scripts/release.sh v0.2.2
+```
+
+The script builds the signed release with a version derived from the tag, then creates a GitHub Release with the asset named `pickle-release.apk`. The app polls the latest release and offers the update.
 
 - Signed, minified release APK: `app/build/outputs/apk/release/app-release.apk` (~2.9 MB).
 - Signing uses `pickle-release-key.jks` in the repo root (gitignored) and the `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` keys in `local.properties` (gitignored). Keep the keystore and passwords safe and backed up: future updates must be signed with the same key.

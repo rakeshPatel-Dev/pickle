@@ -82,6 +82,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -107,9 +109,11 @@ import com.pickle.app.ui.theme.PickleSun
 import com.pickle.app.util.ActiveChat
 import com.pickle.app.util.rememberIsOnline
 import com.pickle.app.util.rememberReducedMotion
+import com.pickle.app.util.continuesMessageGroup
 import com.pickle.app.util.formatClock
 import com.pickle.app.util.formatDateHeader
 import com.pickle.app.util.formatRemaining
+import com.pickle.app.util.isWithinEditWindow
 import com.pickle.app.util.parseTimestamp
 import kotlinx.coroutines.delay
 
@@ -118,6 +122,14 @@ private sealed interface ChatItem {
     data class TextItem(val message: Message, override val ts: Long) : ChatItem
     data class MealItem(val invitation: MealInvitation, override val ts: Long) : ChatItem
 }
+
+private fun ChatItem.TextItem.joinsPrevious(prev: ChatItem?): Boolean =
+    prev is ChatItem.TextItem &&
+        continuesMessageGroup(prev.message.senderId, prev.ts, message.senderId, ts)
+
+private fun ChatItem.TextItem.joinsNext(next: ChatItem?): Boolean =
+    next is ChatItem.TextItem &&
+        continuesMessageGroup(message.senderId, ts, next.message.senderId, next.ts)
 
 @Composable
 fun ChatScreen(
@@ -272,7 +284,7 @@ fun ChatScreen(
                             .fillMaxWidth()
                             .weight(1f),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         items(items.size, key = { index ->
                             when (val item = items[index]) {
@@ -285,11 +297,19 @@ fun ChatScreen(
                                 placementSpec = if (reducedMotion) null else spring(stiffness = Spring.StiffnessMediumLow),
                                 fadeOutSpec = if (reducedMotion) null else tween(150)
                             )
-                            val currentTs = items[index].ts
-                            val previousTs = if (index > 0) items[index - 1].ts else null
+                            val item = items[index]
+                            val previousTs = items.getOrNull(index - 1)?.ts
                             val showDateHeader = previousTs == null ||
-                                formatDateHeader(currentTs) != formatDateHeader(previousTs)
-                            Column(modifier = itemModifier) {
+                                formatDateHeader(item.ts) != formatDateHeader(previousTs)
+                            val startsGroup = when (item) {
+                                is ChatItem.TextItem -> !item.joinsPrevious(items.getOrNull(index - 1))
+                                is ChatItem.MealItem -> true
+                            }
+                            val endsGroup = when (item) {
+                                is ChatItem.TextItem -> !item.joinsNext(items.getOrNull(index + 1))
+                                is ChatItem.MealItem -> true
+                            }
+                            Column(modifier = itemModifier.padding(top = if (startsGroup) 8.dp else 0.dp)) {
                                 if (showDateHeader) {
                                     Box(
                                         modifier = Modifier
@@ -298,7 +318,7 @@ fun ChatScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = formatDateHeader(currentTs),
+                                            text = formatDateHeader(item.ts),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -309,7 +329,7 @@ fun ChatScreen(
                                         )
                                     }
                                 }
-                                when (val item = items[index]) {
+                                when (item) {
                                     is ChatItem.TextItem -> {
                                         val sender = state.profiles[item.message.senderId]
                                         val replyTarget = item.message.replyToId?.let { rid ->
@@ -322,8 +342,10 @@ fun ChatScreen(
                                         MessageBubble(
                                             message = item.message,
                                             sender = sender,
-                                            showSender = isGroup,
+                                            showSender = isGroup && startsGroup,
                                             isMine = item.message.senderId == myId,
+                                            isFirstInGroup = startsGroup,
+                                            isLastInGroup = endsGroup,
                                             replyTo = replyTarget,
                                             replyToName = replyName,
                                             onLongPress = if (item.message.deletedAt == null) ({ menuMessage = item.message }) else null
@@ -410,7 +432,9 @@ fun ChatScreen(
                     Text("Copy text", fontWeight = FontWeight.SemiBold)
                 }
             }
-            if (msg.senderId == myId && msg.deletedAt == null) {
+            if (msg.senderId == myId && msg.deletedAt == null &&
+                isWithinEditWindow(parseTimestamp(msg.createdAt), now)
+            ) {
                 Spacer(Modifier.height(8.dp))
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -584,12 +608,27 @@ private fun MessageBubble(
     sender: Profile?,
     showSender: Boolean,
     isMine: Boolean,
+    isFirstInGroup: Boolean,
+    isLastInGroup: Boolean,
     replyTo: Message?,
     replyToName: String,
     onLongPress: (() -> Unit)? = null
 ) {
+    val deleted = message.deletedAt != null
+    val edited = message.editedAt != null && !deleted
+    val pending = message.id.startsWith("local-")
+    val showMeta = isLastInGroup || edited || pending
+    val a11yLabel = if (!showSender && !isMine) {
+        "${sender?.displayName ?: "Someone"}: ${if (deleted) "This message was deleted" else message.body}"
+    } else null
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (a11yLabel != null) {
+                    Modifier.semantics(mergeDescendants = true) { contentDescription = a11yLabel }
+                } else Modifier
+            ),
         horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
     ) {
         if (showSender && !isMine) {
@@ -601,12 +640,13 @@ private fun MessageBubble(
                 modifier = Modifier.padding(start = 8.dp, bottom = 2.dp)
             )
         }
-        val deleted = message.deletedAt != null
+        val outer = 20.dp
+        val inner = 8.dp
         val bubbleShape = RoundedCornerShape(
-            topStart = 20.dp,
-            topEnd = 20.dp,
-            bottomStart = if (isMine) 20.dp else 6.dp,
-            bottomEnd = if (isMine) 6.dp else 20.dp
+            topStart = if (isMine) outer else if (isFirstInGroup) outer else inner,
+            topEnd = if (isMine) (if (isFirstInGroup) outer else inner) else outer,
+            bottomStart = if (isMine) outer else if (isLastInGroup) 6.dp else inner,
+            bottomEnd = if (isMine) (if (isLastInGroup) 6.dp else inner) else outer
         )
         val bubbleModifier = Modifier
             .clip(bubbleShape)
@@ -670,19 +710,19 @@ private fun MessageBubble(
                 )
             }
         }
-        val edited = message.editedAt != null && !deleted
-        val pending = message.id.startsWith("local-")
-        Text(
-            text = formatClock(parseTimestamp(message.createdAt)) +
-                when {
-                    pending -> " · queued"
-                    edited -> " · edited"
-                    else -> ""
-                },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (deleted) 0.55f else 1f),
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-        )
+        if (showMeta) {
+            Text(
+                text = formatClock(parseTimestamp(message.createdAt)) +
+                    when {
+                        pending -> " · queued"
+                        edited -> " · edited"
+                        else -> ""
+                    },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (deleted) 0.55f else 1f),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
     }
 }
 

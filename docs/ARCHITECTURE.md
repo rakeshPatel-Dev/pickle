@@ -15,7 +15,7 @@ Pickle is a private Android app for up to 5 friends to coordinate meals (breakfa
 | Home | Greeting, "Your crew" row (tap a friend to open a DM), conversation list with last message / meal invite preview and time, "＋ Group" dialog to create a group, profile button. |
 | Direct chats | One per pair (enforced by `direct_key`), created atomically via `get_or_create_direct` RPC. |
 | Group chats | Create with name + selected friends, rename, add/remove members, leave group. Any member can manage (no owner — trimmed v1). A group with zero members left is deleted automatically (cascades messages/invitations). |
-| Text messaging | Real-time send/receive, multiline, sender names in groups, timestamps, optimistic append. Long-press your own message to Edit (shows “· edited”) or Delete (shows “This message was deleted”); others cannot edit/delete it. |
+| Text messaging | Real-time send/receive, multiline, sender names in groups, timestamps, optimistic append. Consecutive messages from one person within 2 minutes collapse into one group (name, joined bubble corners and clock shown once per group). Long-press your own message within 2 minutes of sending to Edit (shows “· edited”) or Delete (shows “This message was deleted”); others cannot edit/delete it. |
 | Meal invitations | One-tap 🍳 Breakfast / 🍛 Lunch / 🍽 Dinner buttons. Rendered as colourful cards with countdown, expiry, and 4 response buttons: Going 🙌, Maybe 🤔, Not going 🙅, Wait for me 🏃. Responses are live for everyone, changeable until expiry. |
 | Expiry | Default 20 minutes. Enforced **server-side** by a Postgres trigger (`INVITATION_EXPIRED`) plus RLS checks; UI just disables buttons. |
 | Notifications | Foreground realtime service listens to Supabase and posts notifications for messages, new invitations and responses to your invitations. Tapping a notification opens that chat. Also handles FCM data messages if a sender is added later. |
@@ -74,7 +74,7 @@ Private schema (not reachable through the API):
 - `private.before_auth_user_insert()` — trigger on `auth.users` BEFORE INSERT: enforces max 5 users, checks invite code against `app_config`, validates/normalizes username, rejects duplicates, auto-confirms email.
 - `private.after_auth_user_insert()` — creates the matching `profiles` row from signup metadata.
 - `private.guard_invitation_response()` — trigger on `invitation_responses` that rejects inserts/updates after `expires_at` and stamps `updated_at`.
-- `private.guard_message_update()` — trigger on `messages`: only the sender can update; immutable fields (conversation/sender/created_at); editing trims text and stamps `edited_at`; soft delete sets `deleted_at = now()` and clears `body`; deleted messages cannot be edited again (`MESSAGE_DELETED`).
+- `private.guard_message_update()` — trigger on `messages`: only the sender can update; immutable fields (conversation/sender/created_at); editing is only allowed within 2 minutes of `created_at` (`EDIT_WINDOW_EXPIRED`), trims text and stamps `edited_at`; soft delete (allowed any time) sets `deleted_at = now()` and clears `body`; deleted messages cannot be edited again (`MESSAGE_DELETED`).
 - `private.cleanup_empty_conversation()` — trigger on `conversation_members` AFTER DELETE: deletes the group when its last member leaves (or account is deleted), so no orphan groups remain.
 
 ### RPCs (`security definer`, authenticated only)

@@ -7,6 +7,20 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+// Consecutive messages from one person closer than this pile into one visual group.
+const val MESSAGE_GROUP_WINDOW_MS = 2 * 60_000L
+const val MESSAGE_EDIT_WINDOW_MS = 2 * 60_000L
+
+fun continuesMessageGroup(prevSenderId: String?, prevTs: Long, senderId: String, ts: Long): Boolean =
+    prevSenderId == senderId &&
+        ts >= prevTs &&
+        ts - prevTs <= MESSAGE_GROUP_WINDOW_MS &&
+        formatDateHeader(prevTs) == formatDateHeader(ts)
+
+fun isWithinEditWindow(createdAtMillis: Long, nowMillis: Long): Boolean =
+    createdAtMillis > 0L && nowMillis >= createdAtMillis &&
+        nowMillis - createdAtMillis <= MESSAGE_EDIT_WINDOW_MS
+
 fun parseTimestamp(iso: String?): Long {
     if (iso.isNullOrBlank()) return 0L
     return runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }

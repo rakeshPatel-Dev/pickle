@@ -24,8 +24,8 @@ fun getSecretProperty(key: String): String {
 val supabaseUrl = getSecretProperty("SUPABASE_URL")
 val supabaseAnonKey = getSecretProperty("SUPABASE_ANON_KEY")
 val githubRepo = getSecretProperty("GITHUB_REPO").ifBlank { "rakeshPatel-Dev/pickle" }
-val appVersionName = getSecretProperty("VERSION_NAME").ifBlank { "0.2.0" }
-val appVersionCode = getSecretProperty("VERSION_CODE").ifBlank { "20000" }.toIntOrNull() ?: 20000
+val appVersionName = getSecretProperty("VERSION_NAME").ifBlank { "0.2.1" }
+val appVersionCode = getSecretProperty("VERSION_CODE").ifBlank { "20001" }.toIntOrNull() ?: 20001
 
 if (supabaseUrl.isBlank() || supabaseAnonKey.isBlank()) {
     val missing = mutableListOf<String>()
@@ -92,6 +92,10 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    lint {
+        // AGP 9.5 lint crashes analyzing Compose code in release builds.
+        checkReleaseBuilds = false
     }
     packaging {
         resources {
