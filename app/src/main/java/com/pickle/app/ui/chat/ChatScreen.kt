@@ -668,7 +668,7 @@ private fun MessageBubble(
     val deleted = message.deletedAt != null
     val edited = message.editedAt != null && !deleted
     val pending = message.id.startsWith("local-")
-    val showMeta = isLastInGroup || edited || pending
+    val showMeta = isLastInGroup || edited || pending || deleted
     val a11yLabel = if (!showSender && !isMine) {
         "${sender?.displayName ?: "Someone"}: ${if (deleted) "This message was deleted" else message.body}"
     } else null
@@ -802,7 +802,26 @@ private fun MessageBubble(
                 modifier = bubbleModifier,
                 horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
             ) {
-                if (showSender && !isMine) {
+                if (deleted) {
+                    if (sender != null) {
+                        Text(
+                            text = sender.displayName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = senderColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "@${sender.username}",
+                            fontSize = 11.sp,
+                            color = bubbleText.copy(alpha = 0.75f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                    }
+                } else if (showSender && !isMine) {
                     Text(
                         text = sender?.displayName ?: "Someone",
                         fontSize = 12.sp,

@@ -118,7 +118,13 @@ class HomeViewModel @Inject constructor(
                         ts = invTs
                     } else if (latestMessage != null) {
                         preview = when {
-                            latestMessage.deletedAt != null -> "This message was deleted"
+                            latestMessage.deletedAt != null -> {
+                                val sender = profileMap[latestMessage.senderId]
+                                val who = if (latestMessage.senderId == myId) "You"
+                                else sender?.displayName ?: "Someone"
+                                val handle = sender?.username?.let { " (@$it)" } ?: ""
+                                "$who$handle deleted a message"
+                            }
                             latestMessage.senderId == myId -> "You: ${latestMessage.body}"
                             conv.type == "group" ->
                                 "${profileMap[latestMessage.senderId]?.displayName ?: "Someone"}: ${latestMessage.body}"
