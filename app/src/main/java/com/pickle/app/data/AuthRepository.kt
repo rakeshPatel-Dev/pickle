@@ -125,6 +125,20 @@ class AuthRepository @Inject constructor(
             .select { order("display_name", io.github.jan.supabase.postgrest.query.Order.ASCENDING) }
             .decodeList()
 
+    suspend fun fetchDeletedProfiles(): List<Profile> =
+        supabase.from("deleted_users")
+            .select()
+            .decodeList<DeletedUser>()
+            .map {
+                Profile(
+                    id = it.userId,
+                    username = it.username,
+                    displayName = it.displayName,
+                    createdAt = it.deletedAt,
+                    isDeleted = true
+                )
+            }
+
     suspend fun updateDisplayName(userId: String, name: String): Profile =
         supabase.from("profiles")
             .update({ set("display_name", name.trim()) }) {

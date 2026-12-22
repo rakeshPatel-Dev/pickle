@@ -95,7 +95,9 @@ class ChatViewModel @Inject constructor(
             runCatching {
                 val conversation = chatRepository.fetchConversation(conversationId)
                 val allProfiles = authRepository.fetchProfiles()
-                val profileMap = allProfiles.associateBy { it.id }
+                val deletedProfiles = runCatching { authRepository.fetchDeletedProfiles() }
+                    .getOrDefault(emptyList())
+                val profileMap = (allProfiles + deletedProfiles).associateBy { it.id }
                 val memberRows = chatRepository.fetchMembers(listOf(conversationId))
                 val members = memberRows.mapNotNull { profileMap[it.userId] }
                 val readAt = memberRows.associate { it.userId to parseTimestamp(it.lastReadAt) }
@@ -130,7 +132,8 @@ class ChatViewModel @Inject constructor(
                         profiles = allProfiles,
                         messages = allMessages,
                         invitations = invitations,
-                        responses = responses.values.flatten()
+                        responses = responses.values.flatten(),
+                        deletedProfiles = deletedProfiles
                     )
                 )
                 markReadAndBroadcast()
@@ -147,7 +150,7 @@ class ChatViewModel @Inject constructor(
                             myId = myId,
                             conversation = cached.conversation,
                             members = cached.members,
-                            profiles = cached.profiles.associateBy { p -> p.id },
+                            profiles = (cached.profiles + cached.deletedProfiles).associateBy { p -> p.id },
                             allProfiles = cached.profiles,
                             messages = messages,
                             invitations = cached.invitations,
@@ -426,7 +429,9 @@ class ChatViewModel @Inject constructor(
 
     private suspend fun refreshMembers() {
         val allProfiles = authRepository.fetchProfiles()
-        val profileMap = allProfiles.associateBy { it.id }
+        val deletedProfiles = runCatching { authRepository.fetchDeletedProfiles() }
+            .getOrDefault(emptyList())
+        val profileMap = (allProfiles + deletedProfiles).associateBy { it.id }
         val memberRows = chatRepository.fetchMembers(listOf(conversationId))
         val members = memberRows.mapNotNull { profileMap[it.userId] }
         val readAt = memberRows.associate { it.userId to parseTimestamp(it.lastReadAt) }

@@ -43,5 +43,6 @@ data class ChatCache(
     val profiles: List<Profile>,
     val messages: List<Message>,
     val invitations: List<MealInvitation>,
-    val responses: List<InvitationResponse>
+    val responses: List<InvitationResponse>,
+    val deletedProfiles: List<Profile> = emptyList()
 )

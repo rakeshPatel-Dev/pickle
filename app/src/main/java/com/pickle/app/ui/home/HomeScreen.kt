@@ -122,8 +122,10 @@ fun HomeScreen(
     var showNewChatDialog by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(MainTab.Chats) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    val allUserIds = remember(state.profile?.id, state.friends) {
-        (listOfNotNull(state.profile?.id) + state.friends.map { it.id }).distinct()
+    val allUserIds = remember(state.profile?.id, state.friends, state.allUserIds) {
+        state.allUserIds.ifEmpty {
+            (listOfNotNull(state.profile?.id) + state.friends.map { it.id }).distinct()
+        }
     }
 
     LifecycleResumeEffect(Unit) {

@@ -59,8 +59,10 @@ class PickleRealtimeService : Service() {
 
     private suspend fun listen(myId: String) {
         runCatching { supabase.auth.awaitInitialization() }
-        val profiles = runCatching { authRepository.fetchProfiles() }.getOrDefault(emptyList())
-            .associateBy { it.id }
+        val profiles = (
+            runCatching { authRepository.fetchProfiles() }.getOrDefault(emptyList()) +
+                runCatching { authRepository.fetchDeletedProfiles() }.getOrDefault(emptyList())
+            ).associateBy { it.id }
         val conversations = runCatching { chatRepository.fetchConversationsFor(myId) }
             .getOrDefault(emptyList())
             .associateBy { it.id }

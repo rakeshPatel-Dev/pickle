@@ -58,6 +58,7 @@ data class HomeUiState(
     val loading: Boolean = true,
     val profile: Profile? = null,
     val friends: List<Profile> = emptyList(),
+    val allUserIds: List<String> = emptyList(),
     val summaries: List<ConversationSummary> = emptyList(),
     val meals: List<MealPlan> = emptyList(),
     val error: String? = null
@@ -90,7 +91,9 @@ class HomeViewModel @Inject constructor(
             runCatching {
                 val profile = authRepository.fetchProfile(myId)
                 val profiles = authRepository.fetchProfiles()
-                val profileMap = profiles.associateBy { it.id }
+                val deletedProfiles = runCatching { authRepository.fetchDeletedProfiles() }
+                    .getOrDefault(emptyList())
+                val profileMap = (profiles + deletedProfiles).associateBy { it.id }
                 val conversations = chatRepository.fetchConversationsFor(myId)
                 val members = chatRepository.fetchMembers(conversations.map { it.id }).groupBy { it.conversationId }
 
@@ -167,11 +170,13 @@ class HomeViewModel @Inject constructor(
 
                 authRepository.touchLastActive(myId)
                 val friends = profiles.filter { p -> p.id != myId }
+                val allUserIds = profileMap.keys.toList()
                 _state.update {
                     it.copy(
                         loading = false,
                         profile = profile,
                         friends = friends,
+                        allUserIds = allUserIds,
                         summaries = summaries,
                         meals = meals,
                         error = null
@@ -186,6 +191,7 @@ class HomeViewModel @Inject constructor(
                             loading = false,
                             profile = cached.profile,
                             friends = cached.friends,
+                            allUserIds = ((cached.friends.map { it.id }) + listOfNotNull(cached.profile?.id)).distinct(),
                             summaries = cached.summaries,
                             meals = cached.meals,
                             error = if (isOfflineError(e)) null else friendlyError(e, "Could not load chats")

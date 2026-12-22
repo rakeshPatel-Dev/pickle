@@ -9,7 +9,16 @@ data class Profile(
     val username: String,
     @SerialName("display_name") val displayName: String,
     @SerialName("created_at") val createdAt: String = "",
-    @SerialName("last_active_at") val lastActiveAt: String = ""
+    @SerialName("last_active_at") val lastActiveAt: String = "",
+    val isDeleted: Boolean = false
+)
+
+@Serializable
+data class DeletedUser(
+    @SerialName("user_id") val userId: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("deleted_at") val deletedAt: String = ""
 )
 
 @Serializable

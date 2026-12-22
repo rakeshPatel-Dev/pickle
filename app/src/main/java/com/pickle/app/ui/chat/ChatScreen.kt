@@ -277,7 +277,7 @@ fun ChatScreen(
 
     val isGroup = state.conversation?.type == "group"
     val other = state.members.firstOrNull { it.id != myId }
-    val allUserIds = (state.allProfiles.map { it.id } + state.members.map { it.id } + listOfNotNull(myId)).distinct()
+    val allUserIds = (state.profiles.keys + state.members.map { it.id } + listOfNotNull(myId)).distinct()
     val typers = activeTypers(state.typing, now)
         .mapNotNull { state.profiles[it]?.displayName?.substringBefore(" ") }
     val title = if (isGroup) {
@@ -293,6 +293,7 @@ fun ChatScreen(
             if (it.id == myId) "you" else it.displayName.substringBefore(" ")
         }
         online -> "online"
+        other?.isDeleted == true -> other.username.let { "@$it · deleted account" }
         else -> other?.username?.let { "@$it" } ?: ""
     }
 
@@ -1473,7 +1474,9 @@ private fun ChatInfoScreen(
             )
             Text(
                 text = if (isGroup) "${state.members.size} members"
-                else other?.username?.let { "@$it" } ?: "",
+                else other?.let { p ->
+                    "@${p.username}" + if (p.isDeleted) " · deleted account" else ""
+                } ?: "",
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1544,12 +1547,20 @@ private fun ChatInfoScreen(
                             color = userColorFor(member.id, allUserIds)
                         )
                         Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = member.displayName + if (member.id == state.myId) " (you)" else "",
-                            modifier = Modifier.weight(1f),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = member.displayName + if (member.id == state.myId) " (you)" else "",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                            if (member.isDeleted) {
+                                Text(
+                                    text = "@${member.username} · deleted account",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                         if (member.id != state.myId) {
                             IconButton(
                                 onClick = { memberToRemove = member },
