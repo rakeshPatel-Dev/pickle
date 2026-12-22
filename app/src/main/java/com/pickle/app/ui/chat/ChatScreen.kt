@@ -28,11 +28,13 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -219,6 +221,8 @@ fun ChatScreen(
     val reducedMotion = rememberReducedMotion()
     val listState = rememberLazyListState()
     val patternDots = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f)
+    val density = LocalDensity.current
+    val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -254,8 +258,16 @@ fun ChatScreen(
         }.sortedBy { it.ts }
     }
 
-    LaunchedEffect(items.size) {
-        if (items.isNotEmpty()) listState.animateScrollToItem(items.lastIndex)
+    LaunchedEffect(items.size, keyboardOpen) {
+        if (items.isEmpty()) return@LaunchedEffect
+        val lastIndex = items.lastIndex
+        if (keyboardOpen) {
+            // Wait for the IME resize animation before snapping to the newest message.
+            delay(280)
+            listState.scrollToItem(lastIndex)
+        } else {
+            listState.animateScrollToItem(lastIndex)
+        }
     }
 
     val isGroup = state.conversation?.type == "group"
@@ -445,7 +457,9 @@ fun ChatScreen(
                                                     sender = sender,
                                                     senderBaseColor = sender?.let { userColorFor(it.id, allUserIds) }
                                                         ?: avatarColorFor(sender?.displayName ?: "Someone"),
+                                                    senderOnline = sender?.id in onlineUsers,
                                                     showSender = isGroup && startsGroup,
+                                                    showAvatar = isGroup && !item.message.senderId.equals(myId) && endsGroup,
                                                     isMine = item.message.senderId == myId,
                                                     isFirstInGroup = startsGroup,
                                                     isLastInGroup = endsGroup,
@@ -634,7 +648,9 @@ private fun MessageBubble(
     message: Message,
     sender: Profile?,
     senderBaseColor: Color,
+    senderOnline: Boolean,
     showSender: Boolean,
+    showAvatar: Boolean,
     isMine: Boolean,
     isFirstInGroup: Boolean,
     isLastInGroup: Boolean,
@@ -700,14 +716,27 @@ private fun MessageBubble(
                 } else Modifier
             )
     ) {
-        val bubbleMax = maxWidth * 0.78f
-        Column(
-            modifier = Modifier
-                .align(if (isMine) Alignment.TopEnd else Alignment.TopStart)
-                .widthIn(max = bubbleMax),
-            horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
+        val avatarSize = 32.dp
+        val bubbleMax = maxWidth * 0.78f - if (showAvatar) (avatarSize + 6.dp) else 0.dp
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.Bottom
         ) {
-        Box {
+            if (showAvatar) {
+                PickleAvatar(
+                    name = sender?.displayName ?: "?",
+                    size = avatarSize,
+                    color = senderBaseColor,
+                    online = senderOnline
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Column(
+                modifier = Modifier.widthIn(max = bubbleMax),
+                horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
+            ) {
+            Box {
             if (onSwipeReply != null) {
                 Box(
                     modifier = Modifier
@@ -865,6 +894,7 @@ private fun MessageBubble(
             }
         }
         }
+    }
     }
 }
 
