@@ -721,8 +721,8 @@ private fun TypingBubble(reducedMotion: Boolean) {
                     modifier = Modifier
                         .size(7.dp)
                         .graphicsLayer {
-                            translationY = -2.5.dp.toPx() * progress
-                            alpha = 0.4f + 0.6f * progress
+                            translationY = (progress - 0.5f) * 6.dp.toPx()
+                            alpha = 0.45f + 0.55f * progress
                         }
                         .background(dotColor, CircleShape)
                 )
