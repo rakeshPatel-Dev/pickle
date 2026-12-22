@@ -3,8 +3,10 @@ package com.pickle.app.ui.home
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.People
@@ -85,6 +88,7 @@ import com.pickle.app.ui.profile.ProfileScreen
 import com.pickle.app.ui.theme.PickleBreakfastEnd
 import com.pickle.app.ui.theme.PickleBreakfastStart
 import com.pickle.app.ui.theme.PickleCoral
+import com.pickle.app.ui.theme.PickleDanger
 import com.pickle.app.ui.theme.PickleDinnerEnd
 import com.pickle.app.ui.theme.PickleDinnerStart
 import com.pickle.app.ui.theme.PickleLunchEnd
@@ -120,6 +124,7 @@ fun HomeScreen(
     var wasOnline by remember { mutableStateOf(isOnline) }
     var showGroupDialog by remember { mutableStateOf(false) }
     var showNewChatDialog by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<ConversationSummary?>(null) }
     var tab by rememberSaveable { mutableStateOf(MainTab.Chats) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val allUserIds = remember(state.profile?.id, state.friends, state.allUserIds) {
@@ -192,6 +197,7 @@ fun HomeScreen(
                     isOnline = isOnline,
                     reducedMotion = reducedMotion,
                     onOpenChat = onOpenChat,
+                    onDeleteChat = { deleteTarget = it },
                     onStartDirect = { friendId -> viewModel.startDirect(friendId) { onOpenChat(it) } },
                     onOpenSettings = { tab = MainTab.Settings }
                 )
@@ -245,6 +251,32 @@ fun HomeScreen(
                 }
             }
         )
+    }
+
+    deleteTarget?.let { target ->
+        PickleDialog(
+            onDismiss = { deleteTarget = null },
+            title = "Delete chat?",
+            icon = Icons.Filled.Delete,
+            iconTint = PickleDanger,
+            confirmText = "Delete",
+            confirmColor = PickleDanger,
+            onConfirm = {
+                deleteTarget = null
+                viewModel.hideConversation(target.conversation.id)
+            },
+            dismissText = "Cancel"
+        ) {
+            Text(
+                text = if (target.isGroup) {
+                    "\"${target.title}\" will be removed from your chats. New messages will bring it back."
+                } else {
+                    "This chat with ${target.title} will be removed from your home screen. New messages will bring it back."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
     }
 }
 
@@ -304,6 +336,7 @@ private fun ChatsTab(
     isOnline: Boolean,
     reducedMotion: Boolean,
     onOpenChat: (String) -> Unit,
+    onDeleteChat: (ConversationSummary) -> Unit,
     onStartDirect: (String) -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -425,7 +458,8 @@ private fun ChatsTab(
                         placementSpec = if (reducedMotion) null else spring(stiffness = Spring.StiffnessMediumLow),
                         fadeOutSpec = if (reducedMotion) null else tween(150)
                     ),
-                    onClick = { onOpenChat(summary.conversation.id) }
+                    onClick = { onOpenChat(summary.conversation.id) },
+                    onLongClick = { onDeleteChat(summary) }
                 )
             }
         }
@@ -447,7 +481,8 @@ private fun ChatsTab(
                         placementSpec = if (reducedMotion) null else spring(stiffness = Spring.StiffnessMediumLow),
                         fadeOutSpec = if (reducedMotion) null else tween(150)
                     ),
-                    onClick = { onOpenChat(summary.conversation.id) }
+                    onClick = { onOpenChat(summary.conversation.id) },
+                    onLongClick = { onDeleteChat(summary) }
                 )
             }
         }
@@ -495,19 +530,21 @@ private fun FriendBubble(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationRow(
     summary: ConversationSummary,
     color: Color? = null,
     online: Boolean = false,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

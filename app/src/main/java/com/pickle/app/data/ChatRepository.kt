@@ -30,6 +30,18 @@ class ChatRepository @Inject constructor(
             .decodeList()
     }
 
+    suspend fun fetchMembershipsFor(userId: String): List<ConversationMember> =
+        supabase.from("conversation_members")
+            .select { filter { eq("user_id", userId) } }
+            .decodeList<ConversationMember>()
+
+    suspend fun hideConversation(conversationId: String) {
+        supabase.postgrest.rpc(
+            "hide_conversation",
+            buildJsonObject { put("p_conversation", JsonPrimitive(conversationId)) }
+        )
+    }
+
     suspend fun fetchMembers(conversationIds: List<String>): List<ConversationMember> {
         if (conversationIds.isEmpty()) return emptyList()
         return supabase.from("conversation_members")

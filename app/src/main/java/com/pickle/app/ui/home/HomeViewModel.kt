@@ -95,9 +95,11 @@ class HomeViewModel @Inject constructor(
                     .getOrDefault(emptyList())
                 val profileMap = (profiles + deletedProfiles).associateBy { it.id }
                 val conversations = chatRepository.fetchConversationsFor(myId)
+                val memberships = chatRepository.fetchMembershipsFor(myId).associateBy { it.conversationId }
+                val hiddenAtByConversation = memberships.mapValues { parseTimestamp(it.value.hiddenAt) }
                 val members = chatRepository.fetchMembers(conversations.map { it.id }).groupBy { it.conversationId }
 
-                val summaries = conversations.map { conv ->
+                val summaries = conversations.mapNotNull { conv ->
                     val memberIds = members[conv.id].orEmpty().map { it.userId }
                     val myMembership = members[conv.id].orEmpty().firstOrNull { it.userId == myId }
                     val other = if (conv.type == "direct") {
@@ -139,6 +141,9 @@ class HomeViewModel @Inject constructor(
                         ts = parseTimestamp(conv.createdAt)
                     }
 
+                    val hiddenAt = hiddenAtByConversation[conv.id] ?: 0L
+                    if (hiddenAt > 0L && ts <= hiddenAt) return@mapNotNull null
+
                     ConversationSummary(
                         conversation = conv,
                         title = title,
@@ -154,7 +159,10 @@ class HomeViewModel @Inject constructor(
                 val nowMs = System.currentTimeMillis()
                 val titleById = summaries.associate { it.conversation.id to it.title }
                 val activeInvites = chatRepository.fetchInvitationsFor(conversations.map { it.id })
-                    .filter { parseTimestamp(it.expiresAt) > nowMs }
+                    .filter { inv ->
+                        parseTimestamp(inv.expiresAt) > nowMs &&
+                            (hiddenAtByConversation[inv.conversationId] ?: 0L) < parseTimestamp(inv.createdAt)
+                    }
                 val inviteResponses = chatRepository.fetchResponses(activeInvites.map { it.id })
                     .groupBy { it.invitationId }
                 val meals = activeInvites
@@ -223,6 +231,22 @@ class HomeViewModel @Inject constructor(
             runCatching { chatRepository.createGroup(name.trim(), memberIds) }
                 .onSuccess { onDone(it) }
                 .onFailure { e -> _state.update { it.copy(error = friendlyError(e, "Could not create group")) } }
+        }
+    }
+
+    fun hideConversation(conversationId: String) {
+        val previous = _state.value
+        _state.update {
+            it.copy(
+                summaries = it.summaries.filterNot { summary -> summary.conversation.id == conversationId },
+                meals = it.meals.filterNot { meal -> meal.invitation.conversationId == conversationId }
+            )
+        }
+        viewModelScope.launch {
+            runCatching { chatRepository.hideConversation(conversationId) }
+                .onFailure { e ->
+                    _state.value = previous.copy(error = friendlyError(e, "Could not delete chat"))
+                }
         }
     }
 
