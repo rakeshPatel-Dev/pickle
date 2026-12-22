@@ -517,18 +517,23 @@ private fun ConversationRow(
             online = !summary.isGroup && online
         )
         Spacer(Modifier.width(12.dp))
+        val unread = summary.unreadCount > 0
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = summary.title,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.SemiBold,
                 fontSize = 15.sp,
+                color = if (unread) MaterialTheme.colorScheme.onBackground
+                else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = summary.preview,
                 fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (unread) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -538,7 +543,9 @@ private fun ConversationRow(
             Text(
                 text = formatHomeTime(summary.lastTimestamp),
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal,
+                color = if (unread) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (summary.unreadCount > 0) {
                 Spacer(Modifier.height(3.dp))
