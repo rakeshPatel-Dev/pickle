@@ -4,9 +4,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -113,6 +119,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.pickle.app.data.InvitationResponse
 import com.pickle.app.data.MealInvitation
 import com.pickle.app.data.Message
@@ -263,9 +270,12 @@ fun ChatScreen(
         }.sortedBy { it.ts }
     }
 
-    LaunchedEffect(items.size, keyboardOpen) {
+    val activeTyperIds = activeTypers(state.typing, now)
+    val showTyping = activeTyperIds.isNotEmpty()
+
+    LaunchedEffect(items.size, keyboardOpen, showTyping) {
         if (items.isEmpty()) return@LaunchedEffect
-        val lastIndex = items.lastIndex
+        val lastIndex = items.lastIndex + if (showTyping) 1 else 0
         if (keyboardOpen) {
             // Wait for the IME resize animation before snapping to the newest message.
             delay(280)
@@ -275,10 +285,15 @@ fun ChatScreen(
         }
     }
 
+    LifecycleResumeEffect(showTyping) {
+        if (showTyping) viewModel.startTypingSound() else viewModel.stopTypingSound()
+        onPauseOrDispose { viewModel.stopTypingSound() }
+    }
+
     val isGroup = state.conversation?.type == "group"
     val other = state.members.firstOrNull { it.id != myId }
     val allUserIds = (state.profiles.keys + state.members.map { it.id } + listOfNotNull(myId)).distinct()
-    val typers = activeTypers(state.typing, now)
+    val typers = activeTyperIds
         .mapNotNull { state.profiles[it]?.displayName?.substringBefore(" ") }
     val title = if (isGroup) {
         state.conversation?.name ?: "Group"
@@ -494,15 +509,9 @@ fun ChatScreen(
                                         }
                                     }
                                 }
-                                if (typers.isNotEmpty()) {
+                                if (showTyping) {
                                     item(key = "typing") {
-                                        Text(
-                                            text = if (typers.size == 1) "${typers.first()} is typing…"
-                                            else "${typers.take(2).joinToString(", ")} are typing…",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontSize = 13.sp,
-                                            modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                                        )
+                                        TypingBubble(reducedMotion = reducedMotion)
                                     }
                                 }
                             }
@@ -645,6 +654,80 @@ private fun ChatHeader(
             }
         }
         PickleRowDivider()
+    }
+}
+
+@Composable
+private fun TypingBubble(reducedMotion: Boolean) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val bubbleColor = if (dark) PickleBubbleInDark else PickleBubbleIn
+    val bubbleBorder = if (dark) PickleBubbleInBorderDark else PickleBubbleInBorder
+    val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(
+        topStart = 20.dp,
+        topEnd = 20.dp,
+        bottomEnd = 20.dp,
+        bottomStart = 6.dp
+    )
+    val transition = rememberInfiniteTransition(label = "typing_dots")
+    val p1 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(420, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+            initialStartOffset = StartOffset(0)
+        ),
+        label = "typing_dot_1"
+    )
+    val p2 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(420, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+            initialStartOffset = StartOffset(140)
+        ),
+        label = "typing_dot_2"
+    )
+    val p3 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(420, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+            initialStartOffset = StartOffset(280)
+        ),
+        label = "typing_dot_3"
+    )
+    val dots = if (reducedMotion) listOf(0.5f, 0.5f, 0.5f) else listOf(p1, p2, p3)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "Typing" },
+        horizontalArrangement = Arrangement.Start
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(shape)
+                .background(bubbleColor)
+                .border(1.dp, bubbleBorder, shape)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            dots.forEach { progress ->
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .graphicsLayer {
+                            translationY = -2.5.dp.toPx() * progress
+                            alpha = 0.4f + 0.6f * progress
+                        }
+                        .background(dotColor, CircleShape)
+                )
+            }
+        }
     }
 }
 

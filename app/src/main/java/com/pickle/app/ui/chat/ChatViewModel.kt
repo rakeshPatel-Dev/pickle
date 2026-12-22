@@ -22,6 +22,7 @@ import com.pickle.app.util.isOfflineError
 import com.pickle.app.util.isWithinEditWindow
 import com.pickle.app.util.parseTimestamp
 import com.pickle.app.util.SendSound
+import com.pickle.app.util.TypingSound
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.realtime.PostgresAction
@@ -71,6 +72,7 @@ class ChatViewModel @Inject constructor(
     private val offlineCache: OfflineCache,
     private val outbox: OutboxManager,
     private val sendSound: SendSound,
+    private val typingSound: TypingSound,
     presenceManager: PresenceManager
 ) : ViewModel() {
 
@@ -217,6 +219,10 @@ class ChatViewModel @Inject constructor(
                 }
         }
     }
+
+    fun startTypingSound() = typingSound.start()
+
+    fun stopTypingSound() = typingSound.stop()
 
     fun setTyping(typing: Boolean) {
         val myId = _state.value.myId ?: return
@@ -591,6 +597,7 @@ class ChatViewModel @Inject constructor(
         // removing it here races with reopening the same chat. Its flow callbacks are dropped
         // when viewModelScope cancels, and logout clears all channels.
         realtimeChannel = null
+        typingSound.stop()
         super.onCleared()
     }
 }
