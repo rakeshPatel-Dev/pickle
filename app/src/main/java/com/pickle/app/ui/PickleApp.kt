@@ -152,7 +152,7 @@ fun PickleApp(
             }
             LaunchedEffect(openConversationId) {
                 if (!openConversationId.isNullOrBlank()) {
-                    NotificationHelper.clearConversation(openConversationId)
+                    NotificationHelper.clearConversation(context, openConversationId)
                     navController.navigate("chat/$openConversationId")
                     onOpenHandled()
                 }

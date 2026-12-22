@@ -117,6 +117,7 @@ import com.pickle.app.data.InvitationResponse
 import com.pickle.app.data.MealInvitation
 import com.pickle.app.data.Message
 import com.pickle.app.data.Profile
+import com.pickle.app.notifications.NotificationHelper
 import com.pickle.app.ui.components.OfflineBanner
 import com.pickle.app.ui.components.PickleAvatar
 import com.pickle.app.ui.components.PickleButton
@@ -229,6 +230,10 @@ fun ChatScreen(
             delay(1000)
             now = System.currentTimeMillis()
         }
+    }
+
+    LaunchedEffect(viewModel.conversationId) {
+        NotificationHelper.clearConversation(context, viewModel.conversationId)
     }
 
     LaunchedEffect(isOnline) {

@@ -18,6 +18,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.decodeOldRecordOrNull
 import io.github.jan.supabase.realtime.decodeRecordOrNull
 import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
@@ -69,6 +70,10 @@ class PickleRealtimeService : Service() {
             .associate { it.id to (it.conversationId to it.mealType) }
             .toMutableMap()
         fun nameOf(userId: String): String = profiles[userId]?.displayName ?: "Someone"
+        suspend fun conversationFor(conversationId: String): Conversation? =
+            conversations[conversationId] ?: runCatching {
+                chatRepository.fetchConversation(conversationId)
+            }.getOrNull()?.also { conversations[conversationId] = it }
 
         runCatching {
             val token = FirebaseMessaging.getInstance().token.await()
@@ -82,23 +87,69 @@ class PickleRealtimeService : Service() {
 
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             messageFlow.collect { action ->
-                val msg = (action as? PostgresAction.Insert)?.decodeRecordOrNull<Message>() ?: return@collect
-                if (msg.senderId == myId || ActiveChat.isViewing(msg.conversationId)) return@collect
-                val conversation = conversations[msg.conversationId] ?: runCatching {
-                    chatRepository.fetchConversation(msg.conversationId)
-                }.getOrNull()?.also { conversations[msg.conversationId] = it }
-                val senderName = nameOf(msg.senderId)
-                val isGroup = conversation?.type == "group"
-                val title = if (isGroup) conversation?.name ?: "Group" else senderName
-                val body = if (isGroup) "$senderName: ${msg.body}" else msg.body
-                NotificationHelper.showMessage(
-                    this@PickleRealtimeService,
-                    msg.id,
-                    title,
-                    body,
-                    msg.conversationId,
-                    parseTimestamp(msg.createdAt).takeIf { it > 0L } ?: System.currentTimeMillis()
-                )
+                when (action) {
+                    is PostgresAction.Insert -> {
+                        val msg = action.decodeRecordOrNull<Message>() ?: return@collect
+                        if (msg.senderId == myId) return@collect
+                        if (ActiveChat.isViewing(msg.conversationId)) {
+                            NotificationHelper.clearConversation(this@PickleRealtimeService, msg.conversationId)
+                            return@collect
+                        }
+                        val conversation = conversationFor(msg.conversationId)
+                        val senderName = nameOf(msg.senderId)
+                        val isGroup = conversation?.type == "group"
+                        val title = if (isGroup) conversation?.name ?: "Group" else senderName
+                        val body = if (isGroup) "$senderName: ${msg.body}" else msg.body
+                        NotificationHelper.showMessage(
+                            this@PickleRealtimeService,
+                            msg.id,
+                            title,
+                            body,
+                            msg.conversationId,
+                            parseTimestamp(msg.createdAt).takeIf { it > 0L } ?: System.currentTimeMillis()
+                        )
+                    }
+                    is PostgresAction.Update -> {
+                        val msg = action.decodeRecordOrNull<Message>() ?: return@collect
+                        if (msg.senderId == myId) return@collect
+                        if (ActiveChat.isViewing(msg.conversationId)) {
+                            NotificationHelper.clearConversation(this@PickleRealtimeService, msg.conversationId)
+                            return@collect
+                        }
+                        if (msg.deletedAt != null) {
+                            NotificationHelper.removeMessage(
+                                this@PickleRealtimeService,
+                                msg.id,
+                                msg.conversationId
+                            )
+                            return@collect
+                        }
+                        if (msg.editedAt == null) return@collect
+                        val conversation = conversationFor(msg.conversationId)
+                        val senderName = nameOf(msg.senderId)
+                        val isGroup = conversation?.type == "group"
+                        val title = if (isGroup) conversation?.name ?: "Group" else senderName
+                        val body = if (isGroup) "$senderName: ${msg.body}" else msg.body
+                        NotificationHelper.updateMessage(
+                            this@PickleRealtimeService,
+                            msg.id,
+                            title,
+                            body,
+                            msg.conversationId,
+                            parseTimestamp(msg.editedAt).takeIf { it > 0L } ?: System.currentTimeMillis()
+                        )
+                    }
+                    is PostgresAction.Delete -> {
+                        val msg = action.decodeOldRecordOrNull<Message>() ?: return@collect
+                        if (msg.senderId == myId) return@collect
+                        NotificationHelper.removeMessage(
+                            this@PickleRealtimeService,
+                            msg.id,
+                            msg.conversationId
+                        )
+                    }
+                    else -> Unit
+                }
             }
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {

@@ -27,9 +27,15 @@ object NotificationHelper {
     const val EXTRA_CONVERSATION_ID = "extra_conversation_id"
     const val SERVICE_NOTIFICATION_ID = 1001
 
+    private data class ThreadEntry(
+        val messageId: String,
+        val line: String,
+        val timestamp: Long
+    )
+
     private data class ThreadState(
         val title: String,
-        val lines: List<String>,
+        val entries: List<ThreadEntry>,
         val latestTimestamp: Long
     )
 
@@ -124,41 +130,100 @@ object NotificationHelper {
         if (!AppPreferences.allowMessageNotifications() || !isFresh(messageId)) return
         val state = synchronized(threads) {
             val previous = threads[conversationId]
-            val lines = ((previous?.lines ?: emptyList()) + body).takeLast(8)
+            val entries = (previous?.entries.orEmpty().filterNot { it.messageId == messageId } +
+                ThreadEntry(messageId, body, timestampMillis)).takeLast(8)
             val latest = maxOf(previous?.latestTimestamp ?: timestampMillis, timestampMillis)
-            ThreadState(title, lines, latest).also { threads[conversationId] = it }
+            ThreadState(title, entries, latest).also { threads[conversationId] = it }
         }
+        postThread(context, conversationId, state, alert = true)
+    }
+
+    fun updateMessage(
+        context: Context,
+        messageId: String,
+        title: String,
+        body: String,
+        conversationId: String,
+        timestampMillis: Long = System.currentTimeMillis()
+    ) {
+        val state = synchronized(threads) {
+            val previous = threads[conversationId] ?: return
+            val index = previous.entries.indexOfFirst { it.messageId == messageId }
+            if (index < 0) return
+            val entries = previous.entries.toMutableList().apply {
+                this[index] = ThreadEntry(messageId, body, timestampMillis)
+            }
+            ThreadState(
+                title = title.ifBlank { previous.title },
+                entries = entries,
+                latestTimestamp = maxOf(previous.latestTimestamp, timestampMillis)
+            ).also { threads[conversationId] = it }
+        }
+        postThread(context, conversationId, state, alert = false)
+    }
+
+    fun removeMessage(context: Context, messageId: String, conversationId: String) {
+        val result = synchronized(threads) {
+            val previous = threads[conversationId] ?: return
+            val entries = previous.entries.filterNot { it.messageId == messageId }
+            if (entries.size == previous.entries.size) return
+            if (entries.isEmpty()) {
+                threads.remove(conversationId)
+                null
+            } else {
+                ThreadState(
+                    title = previous.title,
+                    entries = entries,
+                    latestTimestamp = entries.maxOf { it.timestamp }
+                ).also { threads[conversationId] = it }
+            }
+        }
+        if (result == null) cancelConversation(context, conversationId)
+        else postThread(context, conversationId, result, alert = false)
+    }
+
+    fun clearConversation(context: Context, conversationId: String) {
+        synchronized(threads) { threads.remove(conversationId) }
+        cancelConversation(context, conversationId)
+    }
+
+    private fun cancelConversation(context: Context, conversationId: String) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(messageNotificationId(conversationId))
+        }
+    }
+
+    private fun postThread(context: Context, conversationId: String, state: ThreadState, alert: Boolean) {
         val style = NotificationCompat.InboxStyle()
             .setBigContentTitle(state.title)
-        state.lines.forEach { style.addLine(it) }
-        if (state.lines.size > 6) style.setSummaryText("${state.lines.size} new messages")
+        state.entries.forEach { style.addLine(it.line) }
+        if (state.entries.size > 6) style.setSummaryText("${state.entries.size} new messages")
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
-            .setSmallIcon(R.drawable.ic_notification)
+        val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.pickle_logo)
             .setLargeIcon(largeIcon(context))
             .setContentTitle(state.title)
-            .setContentText(state.lines.last())
+            .setContentText(state.entries.last().line)
             .setStyle(style)
             .setWhen(state.latestTimestamp)
             .setShowWhen(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setSound(soundUri(context))
             .setAutoCancel(true)
             .setContentIntent(contentIntent(context, conversationId))
             .setDeleteIntent(dismissIntent(context, conversationId))
-            .build()
-        notifySafely(context, messageNotificationId(conversationId), notification)
-    }
-
-    fun clearConversation(conversationId: String) {
-        synchronized(threads) { threads.remove(conversationId) }
+        if (alert) {
+            builder.setSound(soundUri(context)).setOnlyAlertOnce(false)
+        } else {
+            builder.setSilent(true).setOnlyAlertOnce(true)
+        }
+        notifySafely(context, messageNotificationId(conversationId), builder.build())
     }
 
     fun showInvitation(context: Context, invitationId: String, title: String, body: String, conversationId: String) {
         if (!AppPreferences.allowPlanNotifications() || !isFresh(invitationId)) return
         val notification = NotificationCompat.Builder(context, CHANNEL_INVITATIONS)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(R.drawable.pickle_logo)
             .setLargeIcon(largeIcon(context))
             .setContentTitle(title)
             .setContentText(body)
@@ -171,7 +236,7 @@ object NotificationHelper {
     fun showResponse(context: Context, key: String, title: String, body: String, conversationId: String) {
         if (!AppPreferences.allowPlanNotifications() || !isFresh(key)) return
         val notification = NotificationCompat.Builder(context, CHANNEL_INVITATIONS)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(R.drawable.pickle_logo)
             .setLargeIcon(largeIcon(context))
             .setContentTitle(title)
             .setContentText(body)
@@ -188,7 +253,7 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(context, CHANNEL_SERVICE)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(R.drawable.pickle_logo)
             .setLargeIcon(largeIcon(context))
             .setContentTitle("Pickle is ready")
             .setContentText("Meal plans and messages will come through here.")
@@ -215,6 +280,6 @@ object NotificationHelper {
 class PickleNotificationDismissReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val conversationId = intent.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID) ?: return
-        NotificationHelper.clearConversation(conversationId)
+        NotificationHelper.clearConversation(context, conversationId)
     }
 }
