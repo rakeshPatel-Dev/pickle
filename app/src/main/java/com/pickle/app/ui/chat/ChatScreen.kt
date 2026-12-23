@@ -483,6 +483,7 @@ fun ChatScreen(
                                                     senderOnline = sender?.id in onlineUsers,
                                                     showSender = isGroup && startsGroup,
                                                     showAvatar = isGroup && !item.message.senderId.equals(myId) && endsGroup,
+                                                    reserveAvatarSpace = isGroup && !item.message.senderId.equals(myId),
                                                     isMine = item.message.senderId == myId,
                                                     isFirstInGroup = startsGroup,
                                                     isLastInGroup = endsGroup,
@@ -513,7 +514,10 @@ fun ChatScreen(
                                 }
                                 if (showTyping) {
                                     item(key = "typing") {
-                                        TypingBubble(reducedMotion = reducedMotion)
+                                        TypingBubble(
+                                            reducedMotion = reducedMotion,
+                                            reserveAvatarSpace = isGroup
+                                        )
                                     }
                                 }
                             }
@@ -660,7 +664,7 @@ private fun ChatHeader(
 }
 
 @Composable
-private fun TypingBubble(reducedMotion: Boolean) {
+private fun TypingBubble(reducedMotion: Boolean, reserveAvatarSpace: Boolean) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val bubbleColor = if (dark) PickleBubbleInDark else PickleBubbleIn
     val bubbleBorder = if (dark) PickleBubbleInBorderDark else PickleBubbleInBorder
@@ -707,8 +711,10 @@ private fun TypingBubble(reducedMotion: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .semantics { contentDescription = "Typing" },
-        horizontalArrangement = Arrangement.Start
+        horizontalArrangement = Arrangement.Start,
+        verticalAlignment = Alignment.Bottom
     ) {
+        if (reserveAvatarSpace) Spacer(Modifier.width(38.dp))
         Row(
             modifier = Modifier
                 .clip(shape)
@@ -742,6 +748,7 @@ private fun MessageBubble(
     senderOnline: Boolean,
     showSender: Boolean,
     showAvatar: Boolean,
+    reserveAvatarSpace: Boolean,
     isMine: Boolean,
     isFirstInGroup: Boolean,
     isLastInGroup: Boolean,
@@ -808,7 +815,8 @@ private fun MessageBubble(
             )
     ) {
         val avatarSize = 32.dp
-        val bubbleMax = maxWidth * 0.78f - if (showAvatar) (avatarSize + 6.dp) else 0.dp
+        val avatarSlot = avatarSize + 6.dp
+        val bubbleMax = maxWidth * 0.78f - if (reserveAvatarSpace) avatarSlot else 0.dp
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
@@ -822,6 +830,8 @@ private fun MessageBubble(
                     online = senderOnline
                 )
                 Spacer(Modifier.width(6.dp))
+            } else if (reserveAvatarSpace) {
+                Spacer(Modifier.width(avatarSlot))
             }
             Column(
                 modifier = Modifier.widthIn(max = bubbleMax),
