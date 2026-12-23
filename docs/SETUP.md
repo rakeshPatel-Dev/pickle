@@ -71,6 +71,34 @@ supabase secrets set --env-file <local-secrets-file> --project-ref bvurjoitvqnak
 supabase functions deploy send-push --project-ref bvurjoitvqnakixktkhv --no-verify-jwt
 ```
 
+## 3b. Gmail digest bot (Edge Function `gmail-bot`)
+
+The `@mailbot` Pickle account DMs connected users a short summary whenever an important email arrives in any connected Gmail account. Polling runs every 5 minutes via `pg_cron` → `pg_net` → `gmail-bot/check`; OAuth refresh tokens live in `private.gmail_accounts` and are only reachable through service-role RPCs.
+
+One-time setup:
+1. Create a free Gemini API key at https://aistudio.google.com/apikey.
+2. In Google Cloud Console, enable **Gmail API**, configure the OAuth consent screen (External; add your Gmail addresses as test users), and create a **Web application** OAuth client with redirect URI:
+   `https://bvurjoitvqnakixktkhv.supabase.co/functions/v1/gmail-bot/callback`
+3. Put the secrets in a gitignored `.env.gmail-bot` file:
+   ```
+   GOOGLE_CLIENT_ID=...
+   GOOGLE_CLIENT_SECRET=...
+   GEMINI_API_KEY=...
+   ```
+   (optional: `GEMINI_MODEL=gemini-3.5-flash-lite`, `GMAIL_BOT_USERNAME=mailbot`)
+4. Deploy and set secrets:
+   ```bash
+   supabase functions deploy gmail-bot --project-ref bvurjoitvqnakixktkhv --no-verify-jwt
+   supabase secrets set --env-file .env.gmail-bot --project-ref bvurjoitvqnakixktkhv
+   ```
+5. Apply the migration (`20261223000000_gmail_bot.sql`) and create a connect link:
+   ```bash
+   ./scripts/gmail-connect-link.sh <pickle-username>
+   ```
+   Open the link once per Gmail account. Links expire after 30 days (`./scripts/gmail-connect-link.sh <user> <days>`).
+
+Notes: while the Google OAuth app is in **Testing**, refresh tokens expire after 7 days. To avoid reconnecting weekly, publish the OAuth consent screen (**Publish app** → Production). Leave it unverified for private use; Google shows an "unverified app" warning (Advanced → Go to Pickle), and the unverified 100-user cap is far above this app's needs. Email bodies are sent to Gemini for classification/summarisation; only the short summary is stored in chat.
+
 ## 4. Build & install
 
 ```bash
