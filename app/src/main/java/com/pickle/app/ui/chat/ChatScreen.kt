@@ -184,11 +184,13 @@ private sealed interface ChatItem {
 }
 
 private fun ChatItem.TextItem.joinsPrevious(prev: ChatItem?): Boolean =
-    prev is ChatItem.TextItem &&
+    message.deletedAt == null &&
+        prev is ChatItem.TextItem && prev.message.deletedAt == null &&
         continuesMessageGroup(prev.message.senderId, prev.ts, message.senderId, ts)
 
 private fun ChatItem.TextItem.joinsNext(next: ChatItem?): Boolean =
-    next is ChatItem.TextItem &&
+    message.deletedAt == null &&
+        next is ChatItem.TextItem && next.message.deletedAt == null &&
         continuesMessageGroup(message.senderId, ts, next.message.senderId, next.ts)
 
 // Calm off-centre dot lattice behind the message list; static so it costs one draw per size change.
@@ -753,8 +755,8 @@ private fun MessageBubble(
     val edited = message.editedAt != null && !deleted
     val pending = message.id.startsWith("local-")
     val showMeta = isLastInGroup || edited || pending || deleted
-    val a11yLabel = if (!showSender && !isMine) {
-        "${sender?.displayName ?: "Someone"}: ${if (deleted) "This message was deleted" else message.body}"
+    val a11yLabel = if (!deleted && !showSender && !isMine) {
+        "${sender?.displayName ?: "Someone"}: ${message.body}"
     } else null
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val bubbleColor = when {
@@ -886,26 +888,7 @@ private fun MessageBubble(
                 modifier = bubbleModifier,
                 horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
             ) {
-                if (deleted) {
-                    if (sender != null) {
-                        Text(
-                            text = sender.displayName,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = senderColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "@${sender.username}",
-                            fontSize = 11.sp,
-                            color = bubbleText.copy(alpha = 0.75f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(bottom = 2.dp)
-                        )
-                    }
-                } else if (showSender && !isMine) {
+                if (!deleted && showSender && !isMine) {
                     Text(
                         text = sender?.displayName ?: "Someone",
                         fontSize = 12.sp,
