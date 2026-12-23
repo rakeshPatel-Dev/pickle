@@ -17,29 +17,53 @@ object AppUpdater {
     data class ReleaseInfo(val version: String, val apkUrl: String)
 
     suspend fun checkForUpdate(): ReleaseInfo? = withContext(Dispatchers.IO) {
-        runCatching {
-            val endpoint = "https://api.github.com/repos/${BuildConfig.GITHUB_REPO}/releases/latest"
-            val body = readUrl(endpoint, "application/vnd.github+json")
-            val json = JSONObject(body)
-            val tag = json.optString("tag_name")
+        checkViaReleaseRedirect() ?: checkViaApi()
+    }
+
+    // GitHub's unauthenticated API is rate-limited per IP; the release page redirect is not.
+    private fun checkViaReleaseRedirect(): ReleaseInfo? = runCatching {
+        val endpoint = "https://github.com/${BuildConfig.GITHUB_REPO}/releases/latest"
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            requestMethod = "HEAD"
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            setRequestProperty("User-Agent", "Pickle-Android")
+        }
+        try {
+            val location = conn.getHeaderField("Location") ?: return@runCatching null
+            val tag = location.substringAfter("/tag/", missingDelimiterValue = "")
             val version = tag.trimStart('v', 'V')
             if (version.isBlank() || !isNewer(version, BuildConfig.VERSION_NAME)) return@runCatching null
-            val assets = json.optJSONArray("assets") ?: return@runCatching null
-            var apkUrl: String? = null
-            for (i in 0 until assets.length()) {
-                val asset = assets.getJSONObject(i)
-                val name = asset.optString("name")
-                if (name == "pickle-release.apk") {
-                    apkUrl = asset.optString("browser_download_url")
-                    break
-                }
-                if (apkUrl == null && name.endsWith(".apk", ignoreCase = true)) {
-                    apkUrl = asset.optString("browser_download_url")
-                }
+            val apkUrl = "https://github.com/${BuildConfig.GITHUB_REPO}/releases/download/$tag/pickle-release.apk"
+            ReleaseInfo(version, apkUrl)
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
+    private fun checkViaApi(): ReleaseInfo? = runCatching {
+        val endpoint = "https://api.github.com/repos/${BuildConfig.GITHUB_REPO}/releases/latest"
+        val body = readUrl(endpoint, "application/vnd.github+json")
+        val json = JSONObject(body)
+        val tag = json.optString("tag_name")
+        val version = tag.trimStart('v', 'V')
+        if (version.isBlank() || !isNewer(version, BuildConfig.VERSION_NAME)) return@runCatching null
+        val assets = json.optJSONArray("assets") ?: return@runCatching null
+        var apkUrl: String? = null
+        for (i in 0 until assets.length()) {
+            val asset = assets.getJSONObject(i)
+            val name = asset.optString("name")
+            if (name == "pickle-release.apk") {
+                apkUrl = asset.optString("browser_download_url")
+                break
             }
-            apkUrl?.takeIf { it.isNotBlank() }?.let { ReleaseInfo(version, it) }
-        }.getOrNull()
-    }
+            if (apkUrl == null && name.endsWith(".apk", ignoreCase = true)) {
+                apkUrl = asset.optString("browser_download_url")
+            }
+        }
+        apkUrl?.takeIf { it.isNotBlank() }?.let { ReleaseInfo(version, it) }
+    }.getOrNull()
 
     suspend fun downloadApk(context: Context, url: String): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }

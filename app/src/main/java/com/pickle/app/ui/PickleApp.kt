@@ -89,7 +89,7 @@ fun PickleApp(
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var awaitingInstallPermission by remember { mutableStateOf(false) }
 
-    LifecycleResumeEffect(Unit) {
+    LifecycleResumeEffect(status) {
         if (awaitingInstallPermission) {
             awaitingInstallPermission = false
             val apk = downloadedApk
@@ -99,6 +99,15 @@ fun PickleApp(
                     .onFailure { updateError = "Could not open the installer." }
             } else {
                 updateError = "Allow Pickle to install updates, then tap Update again."
+            }
+        }
+        if (status is SessionStatus.Authenticated && updateInfo == null) {
+            scope.launch {
+                runCatching { AppUpdater.checkForUpdate() }.getOrNull()?.let { info ->
+                    updateInfo = info
+                    updateError = null
+                    showUpdate = true
+                }
             }
         }
         onPauseOrDispose { }
@@ -118,11 +127,6 @@ fun PickleApp(
                         context,
                         Intent(context, PickleRealtimeService::class.java)
                     )
-                }
-                runCatching { AppUpdater.checkForUpdate() }.getOrNull()?.let { info ->
-                    updateInfo = info
-                    updateError = null
-                    showUpdate = true
                 }
             }
             is SessionStatus.NotAuthenticated -> {
