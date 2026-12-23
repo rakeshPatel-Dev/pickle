@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pickle · Gmail</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f7f9f5;
+      --card: #ffffff;
+      --ink: #14211b;
+      --soft: #4a5a52;
+      --green: #187a52;
+      --green-dark: #0e4d34;
+      --lime: #c8f27a;
+      --border: #dce5dd;
+      --pill: #ebf1ea;
+      --error: #b42318;
+      --error-soft: #8a1c12;
+      --error-bg: #fdecea;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1613;
+        --card: #18221d;
+        --ink: #eaf2ec;
+        --soft: #abbbb1;
+        --green: #3fae80;
+        --green-dark: #187a52;
+        --lime: #c8f27a;
+        --border: #2c3b33;
+        --pill: #223029;
+        --error: #ffb4ab;
+        --error-soft: #ffb4ab;
+        --error-bg: #3b1d19;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(38rem 28rem at 8% 0%, color-mix(in srgb, var(--lime) 55%, transparent), transparent 65%),
+        radial-gradient(34rem 30rem at 100% 100%, color-mix(in srgb, var(--green) 30%, transparent), transparent 60%),
+        var(--bg);
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      padding: 34px 30px 28px;
+      text-align: center;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      box-shadow: 0 18px 50px rgba(14, 77, 52, .12);
+      animation: rise .45s ease-out both;
+    }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(10px) scale(.985); }
+      to { opacity: 1; transform: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card { animation: none; }
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: var(--green);
+    }
+    .brand svg { width: 20px; height: 20px; }
+    .icon {
+      width: 78px;
+      height: 78px;
+      margin: 18px auto 16px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: linear-gradient(145deg, var(--green), var(--green-dark));
+      box-shadow: 0 0 0 8px color-mix(in srgb, var(--lime) 30%, transparent);
+    }
+    .icon svg { width: 36px; height: 36px; color: #fff; }
+    .card[data-error="true"] .icon {
+      background: linear-gradient(145deg, #e06a5e, var(--error));
+      box-shadow: 0 0 0 8px color-mix(in srgb, var(--error) 18%, transparent);
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 25px;
+      line-height: 1.2;
+      letter-spacing: -.02em;
+      font-weight: 800;
+    }
+    .message {
+      margin: 0 auto;
+      max-width: 34ch;
+      font-size: 15px;
+      line-height: 1.55;
+      color: var(--soft);
+    }
+    .email {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 100%;
+      margin-top: 18px;
+      padding: 9px 14px;
+      border-radius: 999px;
+      background: var(--pill);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    .email svg { width: 16px; height: 16px; flex: none; color: var(--green); }
+    .hint {
+      margin: 22px 0 0;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--soft);
+    }
+    .footer {
+      margin-top: 18px;
+      font-size: 12px;
+      color: var(--soft);
+      opacity: .75;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="card" id="card" data-error="false">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="4" y="6" width="16" height="13" rx="4" fill="currentColor"/>
+        <path d="M8 6.5 12 10l4-3.5" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="9" cy="13" r="1.1" fill="#fff"/>
+        <circle cx="15" cy="13" r="1.1" fill="#fff"/>
+      </svg>
+      Pickle
+    </div>
+
+    <div class="icon" aria-hidden="true">
+      <svg id="icon-ok" viewBox="0 0 24 24" fill="none">
+        <path d="m5 12.5 4.3 4.3L19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <svg id="icon-error" viewBox="0 0 24 24" fill="none" hidden>
+        <path d="M12 7v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="12" cy="16.7" r="1.3" fill="currentColor"/>
+        <path d="M12 3.5 2.8 19.3h18.4L12 3.5Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+      </svg>
+      <svg id="icon-idle" viewBox="0 0 24 24" fill="none" hidden>
+        <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" stroke="currentColor" stroke-width="1.9"/>
+        <path d="m4.5 7.5 7.5 5.5 7.5-5.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <h1 id="title">Gmail connected</h1>
+    <p class="message" id="message"></p>
+
+    <div class="email" id="email-row" hidden>
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="3" y="5.5" width="18" height="13" rx="3" stroke="currentColor" stroke-width="1.8"/>
+        <path d="m4 7.5 8 5.7 8-5.7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span id="email"></span>
+    </div>
+
+    <p class="hint" id="hint">
+      Important emails from this account will arrive as Pickle DMs from <strong>Mail Bot</strong>.
+      You can close this tab, or open the same connect link again to add another Gmail account.
+    </p>
+    <p class="footer">Private email summaries · Pickle</p>
+  </main>
+
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.hash.slice(1));
+      var status = params.get("status") || "idle";
+      var isConnected = status === "connected";
+      var isError = status === "error";
+
+      var title = params.get("title") || (isConnected ? "Gmail connected" : isError ? "Couldn't connect Gmail" : "Gmail · Pickle");
+      var message = params.get("message") || (isConnected
+        ? "This Gmail account is linked. Important emails will be summarised and sent to you in Pickle."
+        : isError
+          ? "Something went wrong. Open the Pickle connect link again and retry."
+          : "Open the connect link from Pickle to link a Gmail account.");
+
+      document.title = title + " · Pickle";
+      document.getElementById("title").textContent = title;
+      document.getElementById("message").textContent = message;
+      document.getElementById("icon-ok").hidden = !isConnected;
+      document.getElementById("icon-error").hidden = !isError;
+      document.getElementById("icon-idle").hidden = isConnected || isError;
+      document.getElementById("card").dataset.error = String(isError);
+
+      var email = params.get("email") || "";
+      if (isConnected && email) {
+        document.getElementById("email").textContent = email;
+        document.getElementById("email-row").hidden = false;
+      }
+      document.getElementById("hint").hidden = !isConnected;
+    })();
+  </script>
+</body>
+</html>
