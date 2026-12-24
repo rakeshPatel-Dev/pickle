@@ -12,15 +12,16 @@ Pickle is a private Android app for up to 5 friends to coordinate meals (breakfa
 |---|---|
 | Registration | Username + display name + password + **static invite code** (`PICKLE2026`). Limited to 5 users. No email needed. |
 | Login | Username + password, session persisted on device. |
-| Home | Greeting, "Your crew" row (tap a friend to open a DM), conversation list with last message / meal invite preview and time, "＋ Group" dialog to create a group, profile button. |
+| Home | Four tabs: **Chats** (greeting, "Your crew" row to open DMs, conversation list with preview/time/unread badge/mute icon, "New chat" dialog with groups, long-press a chat to mute or delete), **Meals** (active invitations), **People** (friends + groups), **Settings** (profile, notifications, password, logout). |
 | Direct chats | One per pair (enforced by `direct_key`), created atomically via `get_or_create_direct` RPC. |
 | Group chats | Create with name + selected friends, rename, add/remove members, leave group. Any member can manage (no owner — trimmed v1). A group with zero members left is deleted automatically (cascades messages/invitations). |
 | Text messaging | Real-time send/receive, multiline, sender names in groups, timestamps, optimistic append. Consecutive messages from one person within 2 minutes collapse into one group (name, joined bubble corners and clock shown once per group). Swipe received messages right / your own messages left to reply (reply arrow + haptic at the 56dp threshold), or long-press for the menu. A short bundled ogg (`res/raw/send_sound.ogg`, SoundPool, `USAGE_ASSISTANCE_SONIFICATION`) plays once the server confirms a send; offline-queued messages stay silent and silent/vibrate mode mutes it. Your own messages carry a clock icon while queued in the outbox, a single tick once the server has them, and a green double tick when every other member's `conversation_members.last_read_at` is at or past the message (`readByOthers`); no per-device "delivered" state is tracked. Long-press your own message within 2 minutes of sending to Edit (shows “· edited”) or Delete (shows “This message was deleted”); others cannot edit/delete it. |
-| Meal invitations | One-tap 🍳 Breakfast / 🍛 Lunch / 🍽 Dinner buttons. Rendered as colourful cards with countdown, expiry, and 4 response buttons: Going 🙌, Maybe 🤔, Not going 🙅, Wait for me 🏃. Responses are live for everyone, changeable until expiry. |
+| Meal invitations | One-tap 🍳 Breakfast / 🍛 Lunch / 🍽 Dinner / 🍵 Tea buttons. Rendered as colourful cards with countdown, expiry, and 4 response buttons: Going 🙌, Maybe 🤔, Not going 🙅, Wait for me 🏃. Responses are live for everyone, changeable until expiry. |
 | Expiry | Default 15 minutes; the sender can close their own invitation early via `close_invitation` RPC (sets `expires_at = now()`). Enforced **server-side** by a Postgres trigger (`INVITATION_EXPIRED`) plus RLS checks; UI just disables buttons. |
-| Notifications | Foreground realtime service listens to Supabase and posts notifications for messages, new invitations and responses to your invitations. Tapping a notification opens that chat. Also handles FCM data messages if a sender is added later. |
-| Profile | Edit display name, view username/invite code/version, logout. |
-| Theme | Playful Material 3 visuals, system light/dark. |
+| Notifications | Foreground realtime service listens to Supabase and posts notifications for messages, new invitations and responses to your invitations. Tapping a notification opens that chat. FCM data messages are handled by `PickleFirebaseService`; the `send-push` Edge Function sends them through the Firebase v1 API. Per-conversation mute suppresses both local notifications and server push for that chat. |
+| Offline | Room snapshot cache (`OfflineCache`) shows the last loaded Home/chat immediately; `OutboxManager` queues failed sends and flushes on reload/reconnect. |
+| Profile | Edit display name, change password, theme (system/light/dark), global message/meal notification toggles, invite code, version display, logout. |
+| Extras | `AppUpdater` checks GitHub releases on resume; `gmail-bot` Edge Function DMs connected users a digest from their Gmail accounts. |
 
 ---
 
@@ -34,23 +35,27 @@ app/src/main/java/com/pickle/app/
     Models.kt                 @Serializable DTOs (tables + insert payloads)
     AuthRepository.kt         Signup via Auth REST, login/logout, profiles, device token
     ChatRepository.kt         Conversations, messages, invitations, responses, group RPCs
+    local/                    Room cache (`OfflineCache`), outbox, cache models
   di/AppModule.kt             SupabaseClient + Ktor HttpClient providers
   notifications/
     NotificationHelper.kt     Channels, notification builders, deep-link extras
     PickleRealtimeService.kt  Foreground service: realtime listener → local notifications
-    PickleFirebaseService.kt  Optional FCM data-message handler
+    PickleFirebaseService.kt  FCM data-message handler
   ui/
     PickleApp.kt              Auth-state gate + Navigation (home / chat/{id} / profile)
     RootViewModel.kt          Exposes Supabase sessionStatus
     auth/ home/ chat/ profile/
-    components/Components.kt  Avatar helpers
+    components/Components.kt  Shared dialogs, rows, avatars, controls
     theme/                    Colours, shapes, typography
-  util/                       ActiveChat flag, time formatting
-supabase/migrations/
-  20261220000000_init.sql     Complete schema + triggers + RPCs + RLS + realtime publication
+  util/                       ActiveChat, AppPreferences, PresenceManager, TypingSound,
+                              NetworkStatus, AppUpdater, time formatting
+supabase/migrations/          Versioned schema/RLS/RPC/trigger migrations (incremental)
+supabase/functions/
+  send-push/                  FCM v1 sender (skips muted conversations)
+  gmail-bot/                  Gmail OAuth + digest DM bot
 docs/
   FEATURES.MD                 Product spec
-  SETUP.md                    Supabase + Firebase setup
+  SETUP.md                    Supabase + Firebase + Gmail bot setup
   ARCHITECTURE.md             This file
 ```
 
@@ -61,12 +66,13 @@ docs/
 | Table | Purpose | Key columns |
 |---|---|---|
 | `profiles` | User profile linked 1:1 to `auth.users` (auto-created by trigger) | `id`, `username` unique, `display_name`, `last_active_at` |
+| `deleted_users` | Preserves display identity after account deletion so old messages keep sender names | `user_id`, `username`, `display_name`, `deleted_at` |
 | `conversations` | Direct or group chat | `type` (`direct`/`group`), `name`, `direct_key` unique |
-| `conversation_members` | Membership join table | PK `(conversation_id, user_id)` |
-| `messages` | Text messages (sender can edit/soft-delete own) | `conversation_id`, `sender_id`, `body`, `created_at`, `edited_at`, `deleted_at` |
-| `meal_invitations` | Structured meal invite | `meal_type`, `expires_at` default `now()+15m`, `scheduled_for` |
+| `conversation_members` | Membership join table + per-user chat state | PK `(conversation_id, user_id)`, `last_read_at`, `hidden_at`, `muted` |
+| `messages` | Text messages (sender can edit/soft-delete own) | `conversation_id`, `sender_id`, `body`, `created_at`, `edited_at`, `deleted_at`, `reply_to_id` |
+| `meal_invitations` | Structured meal invite | `meal_type` (`breakfast`/`lunch`/`dinner`/`tea`), `expires_at` default `now()+15m`, `scheduled_for` |
 | `invitation_responses` | One response per user per invitation | PK `(invitation_id, user_id)`, `response` |
-| `device_tokens` | FCM token per user (for future push sender) | `user_id` PK, `token` |
+| `device_tokens` | FCM token per user | `user_id` PK, `token` |
 
 Private schema (not reachable through the API):
 
@@ -81,8 +87,11 @@ Private schema (not reachable through the API):
 
 - `get_or_create_direct(p_other uuid) -> uuid` — finds/creates the pair conversation and both memberships.
 - `create_group(p_name text, p_members uuid[]) -> uuid` — creates group + adds creator and selected friends.
-- `add_group_member(p_conversation uuid, p_user uuid)` / `remove_group_member(...)` — membership changes after verifying caller is a member of a group.
+- `add_group_member(p_conversation uuid, p_user uuid)` / `remove_group_member(...)` — membership changes after verifying caller is a member of a group. Any group member can manage membership/rename (no owner role).
 - `is_conversation_member(p_conversation uuid) -> boolean` — helper used by RLS policies.
+- `mark_conversation_read(p_conversation uuid)` / `hide_conversation(p_conversation uuid)` — per-user `last_read_at` / `hidden_at`.
+- `close_invitation(p_invitation uuid)` — sender ends an invitation early.
+- `set_conversation_muted(p_conversation uuid, p_muted boolean)` — toggles `conversation_members.muted` for the caller.
 
 ### Row Level Security
 
@@ -115,8 +124,9 @@ No Edge Functions or service-role keys are required.
 - **Socket healing**: after a channel resubscribe (`status == SUBSCRIBED` more than once) the chat calls `load()` to refetch messages missed while the socket was down; dedupe by message id prevents doubles.
 - **Ktor engine:** the Supabase client uses `OkHttp.create()` (`ktor-client-okhttp`). The `ktor-client-android` engine does **not** support `WebSocketCapability`, so Realtime silently failed to connect with it — keep OkHttp on the Supabase client.
 - **Home** subscribes to messages/invitations/member/conversation changes and refreshes summaries.
-- **Background notifications**: `PickleRealtimeService` is a `specialUse` foreground service started after login and stopped on logout. It subscribes to `messages`, `meal_invitations`, `invitation_responses` and posts a system notification when someone else acts. Notifications are suppressed for the conversation currently open in the foreground. Tapping a notification launches `MainActivity` with `extra_conversation_id`, which navigates straight into that chat.
+- **Background notifications**: `PickleRealtimeService` is a `specialUse` foreground service started after login and stopped on logout. It subscribes to `messages`, `meal_invitations`, `invitation_responses` and `conversation_members` and posts a system notification when someone else acts. Notifications are suppressed for the conversation currently open in the foreground, and skipped for conversations the user muted (`conversation_members.muted`, cached locally in `AppPreferences` and updated live). Tapping a notification launches `MainActivity` with `extra_conversation_id`, which navigates straight into that chat.
 - **FCM**: `PickleFirebaseService` handles data messages (`title`, `body`, `conversation_id`, `type`), refreshes `device_tokens` via `onNewToken`, and suppresses alerts for the open chat. The `send-push` Edge Function sends data-only high-priority FCM messages through the Firebase v1 API. Postgres triggers on `messages`, `meal_invitations` and `invitation_responses` call it via `pg_net`; the trigger reads the function URL + shared secret from `private.app_config`, and the function verifies the `x-pickle-secret` header. The Firebase service account lives only in Edge Function secrets.
+- **Mute**: Long-pressing a chat on Home opens mute/delete actions. Mute is per-user, stored on `conversation_members.muted`, and enforced in three places: local notification code (realtime service + FCM service), `send-push` (skips muted members/senders), and the UI (muted icon on the row). Global message/meal toggles stay in Settings.
 - **Duplicates**: Realtime and FCM can both deliver the same event, so `NotificationHelper` drops repeated notification IDs seen within 10 seconds.
 
 Trade-off: the foreground service shows an ongoing low-priority notification ("Pickle is ready") and some OEM battery savers may still kill it. FCM is now the off-device delivery path; the foreground service remains a realtime fallback and keeps the chat connection warm.
@@ -136,7 +146,7 @@ Trade-off: the foreground service shows an ongoing low-priority notification ("P
 
 ## 7. Deliberately deferred (trimmed v1)
 
-No offline outbox / Room cache, delivery receipts, unread badges, typing indicators, presence, replies, notification mute toggles, profile pictures, media/voice/calls, owner-only group permissions. `docs/FEATURES.MD` keeps the full product vision; these can be layered on without changing the schema significantly (except receipts/unread).
+No profile pictures / avatar customization (initials + colour hash, plus a bundled Mail Bot avatar), message reactions, media/voice/video/calls, owner-only group permissions (any member manages), per-device delivery receipts, message search, or pinned chats. Offline cache/outbox, unread badges, typing indicators, presence, replies, read receipts, per-conversation mute and themes are implemented. `docs/FEATURES.MD` keeps the full product vision; these can be layered on without changing the schema significantly.
 
 ---
 

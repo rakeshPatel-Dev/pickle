@@ -91,8 +91,8 @@ The application supports two conversation types.
 - Send and receive group messages.
 - View group message history.
 - Leave a group.
-- Remove members (authorized group owner only).
-- Change group information (authorized group owner only).
+- Remove members (any group member can manage members — no owner role in v1).
+- Change group information (any group member can rename the group in v1).
 
 ### Group Constraints
 
