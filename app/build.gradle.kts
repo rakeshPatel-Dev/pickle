@@ -24,8 +24,8 @@ fun getSecretProperty(key: String): String {
 val supabaseUrl = getSecretProperty("SUPABASE_URL")
 val supabaseAnonKey = getSecretProperty("SUPABASE_ANON_KEY")
 val githubRepo = getSecretProperty("GITHUB_REPO").ifBlank { "rakeshPatel-Dev/pickle" }
-val appVersionName = getSecretProperty("VERSION_NAME").ifBlank { "0.2.15" }
-val appVersionCode = getSecretProperty("VERSION_CODE").ifBlank { "20215" }.toIntOrNull() ?: 20215
+val appVersionName = getSecretProperty("VERSION_NAME").ifBlank { "0.2.16" }
+val appVersionCode = getSecretProperty("VERSION_CODE").ifBlank { "20216" }.toIntOrNull() ?: 20216
 
 if (supabaseUrl.isBlank() || supabaseAnonKey.isBlank()) {
     val missing = mutableListOf<String>()
