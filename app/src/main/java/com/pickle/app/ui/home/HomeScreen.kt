@@ -116,6 +116,8 @@ private enum class MainTab(val label: String, val icon: ImageVector) {
 @Composable
 fun HomeScreen(
     onOpenChat: (String) -> Unit,
+    onOpenEmailSummaries: () -> Unit,
+    onOpenChangePassword: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -219,7 +221,11 @@ fun HomeScreen(
                     onStartDirect = { friendId -> viewModel.startDirect(friendId) { onOpenChat(it) } },
                     onNewGroup = { showGroupDialog = true }
                 )
-                MainTab.Settings -> ProfileScreen(modifier = Modifier.fillMaxSize())
+                MainTab.Settings -> ProfileScreen(
+                    modifier = Modifier.fillMaxSize(),
+                    onOpenEmailSummaries = onOpenEmailSummaries,
+                    onOpenChangePassword = onOpenChangePassword
+                )
             }
         }
     }

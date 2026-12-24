@@ -91,11 +91,8 @@ One-time setup:
    supabase functions deploy gmail-bot --project-ref bvurjoitvqnakixktkhv --no-verify-jwt
    supabase secrets set --env-file .env.gmail-bot --project-ref bvurjoitvqnakixktkhv
    ```
-5. Apply the migration (`20261223000000_gmail_bot.sql`) and create a connect link:
-   ```bash
-   ./scripts/gmail-connect-link.sh <pickle-username>
-   ```
-   Open the link once per Gmail account. Links expire after 30 days (`./scripts/gmail-connect-link.sh <user> <days>`).
+5. Apply the migrations (`20261223000000_gmail_bot.sql`, `20261224000000_gmail_bot_app.sql`). In the Android app, open **Settings → Email summaries → Connect another Gmail** for each account; connected accounts can be disconnected there too.
+   The legacy browser link still works as a fallback: `./scripts/gmail-connect-link.sh <pickle-username>` (links expire after 30 days; regenerate as needed).
 
 Notes: while the Google OAuth app is in **Testing**, refresh tokens expire after 7 days. To avoid reconnecting weekly, publish the OAuth consent screen (**Publish app** → Production). Leave it unverified for private use; Google shows an "unverified app" warning (Advanced → Go to Pickle), and the unverified 100-user cap is far above this app's needs. Email bodies are sent to Gemini for classification/summarisation; only the short summary is stored in chat.
 

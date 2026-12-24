@@ -70,6 +70,26 @@ async function verifyState(state: string): Promise<string | null> {
   return sig === expected ? user : null;
 }
 
+async function authUser(req: Request): Promise<string | null> {
+  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!token) return null;
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data?.user) return null;
+  return data.user.id;
+}
+
+function googleAuthUrl(user: string, exp: string, sig: string): string {
+  const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  authUrl.searchParams.set("client_id", GOOGLE_CLIENT_ID);
+  authUrl.searchParams.set("redirect_uri", `${FUNCTION_URL}/callback`);
+  authUrl.searchParams.set("response_type", "code");
+  authUrl.searchParams.set("scope", "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/userinfo.email");
+  authUrl.searchParams.set("access_type", "offline");
+  authUrl.searchParams.set("prompt", "consent");
+  authUrl.searchParams.set("state", `${user}.${exp}.${sig}`);
+  return authUrl.toString();
+}
+
 function decodeBase64Url(data: string): string {
   const clean = data.replace(/-/g, "+").replace(/_/g, "/");
   const binary = atob(clean);
@@ -142,15 +162,73 @@ async function handleConnect(url: URL): Promise<Response> {
     return resultPage({ status: "error", title: "Unknown account", message: "The Pickle account for this link does not exist." });
   }
 
-  const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-  authUrl.searchParams.set("client_id", GOOGLE_CLIENT_ID);
-  authUrl.searchParams.set("redirect_uri", `${FUNCTION_URL}/callback`);
-  authUrl.searchParams.set("response_type", "code");
-  authUrl.searchParams.set("scope", "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/userinfo.email");
-  authUrl.searchParams.set("access_type", "offline");
-  authUrl.searchParams.set("prompt", "consent");
-  authUrl.searchParams.set("state", `${user}.${exp}.${sig}`);
-  return new Response(null, { status: 302, headers: { Location: authUrl.toString() } });
+  return new Response(null, { status: 302, headers: { Location: googleAuthUrl(user, exp, sig) } });
+}
+
+async function handleConnectUrl(req: Request): Promise<Response> {
+  const userId = await authUser(req);
+  if (!userId) return json({ ok: false, error: "Unauthorized" }, 401);
+  if (!SECRET || !GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+    return json({ ok: false, error: "Gmail bot is not configured" }, 500);
+  }
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("id", userId)
+    .maybeSingle();
+  if (!profile) return json({ ok: false, error: "Profile not found" }, 404);
+
+  const exp = String(Math.floor(Date.now() / 1000) + 30 * 60);
+  const sig = await signState(`${userId}.${exp}`);
+  return json({ url: googleAuthUrl(userId, exp, sig) });
+}
+
+async function handleAccounts(req: Request): Promise<Response> {
+  const userId = await authUser(req);
+  if (!userId) return json({ ok: false, error: "Unauthorized" }, 401);
+  const { data, error } = await supabase.rpc("gmail_bot_user_accounts", { p_user: userId });
+  if (error) return json({ ok: false, error: error.message }, 500);
+  return json({ accounts: data ?? [] });
+}
+
+async function handleDisconnect(req: Request): Promise<Response> {
+  const userId = await authUser(req);
+  if (!userId) return json({ ok: false, error: "Unauthorized" }, 401);
+
+  let body: { id?: unknown };
+  try {
+    body = await req.json();
+  } catch (_) {
+    return json({ ok: false, error: "Invalid request" }, 400);
+  }
+  const id = typeof body?.id === "string" ? body.id.trim() : "";
+  if (!id) return json({ ok: false, error: "Missing account id" }, 400);
+
+  const { data: token, error: tokenError } = await supabase.rpc("gmail_bot_account_token", {
+    p_user: userId,
+    p_account: id,
+  });
+  if (tokenError) return json({ ok: false, error: tokenError.message }, 500);
+  if (!token) return json({ ok: false, error: "Account not found" }, 404);
+
+  try {
+    const revoke = await fetch("https://oauth2.googleapis.com/revoke", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token: String(token) }),
+    });
+    if (!revoke.ok) console.warn("Google revoke failed", revoke.status, (await revoke.text()).slice(0, 200));
+  } catch (error) {
+    console.warn("Google revoke request failed", error);
+  }
+
+  const { data: deleted, error: deleteError } = await supabase.rpc("gmail_bot_delete_account", {
+    p_user: userId,
+    p_account: id,
+  });
+  if (deleteError) return json({ ok: false, error: deleteError.message }, 500);
+  if (!deleted) return json({ ok: false, error: "Account not found" }, 404);
+  return json({ ok: true });
 }
 
 async function handleCallback(url: URL): Promise<Response> {
@@ -468,6 +546,9 @@ Deno.serve(async (req) => {
   const path = url.pathname.replace(/\/+$/, "");
   try {
     if (req.method === "GET" && path.endsWith("/callback")) return await handleCallback(url);
+    if (req.method === "POST" && path.endsWith("/connect-url")) return await handleConnectUrl(req);
+    if (req.method === "GET" && path.endsWith("/accounts")) return await handleAccounts(req);
+    if (req.method === "POST" && path.endsWith("/disconnect")) return await handleDisconnect(req);
     if (req.method === "GET" && (path.endsWith("/connect") || path.endsWith("/gmail-bot"))) {
       return await handleConnect(url);
     }

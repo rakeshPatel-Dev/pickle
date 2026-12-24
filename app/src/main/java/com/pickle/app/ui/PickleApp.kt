@@ -61,7 +61,9 @@ import com.pickle.app.notifications.PickleRealtimeService
 import com.pickle.app.ui.auth.AuthScreen
 import com.pickle.app.ui.chat.ChatScreen
 import com.pickle.app.ui.components.PickleDialog
+import com.pickle.app.ui.gmail.GmailBotScreen
 import com.pickle.app.ui.home.HomeScreen
+import com.pickle.app.ui.profile.ChangePasswordScreen
 import com.pickle.app.ui.theme.PickleGreen
 import com.pickle.app.ui.theme.PickleOnAccent
 import com.pickle.app.util.AppUpdater
@@ -155,8 +157,16 @@ fun PickleApp(
             NavHost(navController = navController, startDestination = "home") {
                 composable("home") {
                     HomeScreen(
-                        onOpenChat = { id -> navController.navigate("chat/$id") }
+                        onOpenChat = { id -> navController.navigate("chat/$id") },
+                        onOpenEmailSummaries = { navController.navigate("gmail") },
+                        onOpenChangePassword = { navController.navigate("password") }
                     )
+                }
+                composable("gmail") {
+                    GmailBotScreen(onBack = { navController.popBackStack() })
+                }
+                composable("password") {
+                    ChangePasswordScreen(onBack = { navController.popBackStack() })
                 }
                 composable(
                     route = "chat/{conversationId}",

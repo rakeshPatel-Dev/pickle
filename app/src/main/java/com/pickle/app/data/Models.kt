@@ -4,6 +4,15 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
+data class GmailAccount(
+    val id: String,
+    @SerialName("gmail_email") val gmailEmail: String,
+    @SerialName("connected_at") val connectedAt: String = "",
+    @SerialName("last_checked_at") val lastCheckedAt: String = "",
+    @SerialName("last_error") val lastError: String? = null
+)
+
+@Serializable
 data class Profile(
     val id: String,
     val username: String,
