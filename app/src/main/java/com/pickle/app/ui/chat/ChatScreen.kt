@@ -184,13 +184,11 @@ private sealed interface ChatItem {
 }
 
 private fun ChatItem.TextItem.joinsPrevious(prev: ChatItem?): Boolean =
-    message.deletedAt == null &&
-        prev is ChatItem.TextItem && prev.message.deletedAt == null &&
+    prev is ChatItem.TextItem &&
         continuesMessageGroup(prev.message.senderId, prev.ts, message.senderId, ts)
 
 private fun ChatItem.TextItem.joinsNext(next: ChatItem?): Boolean =
-    message.deletedAt == null &&
-        next is ChatItem.TextItem && next.message.deletedAt == null &&
+    next is ChatItem.TextItem &&
         continuesMessageGroup(message.senderId, ts, next.message.senderId, next.ts)
 
 // Calm off-centre dot lattice behind the message list; static so it costs one draw per size change.
@@ -469,7 +467,7 @@ fun ChatScreen(
                                             is ChatItem.TextItem -> {
                                                 val sender = state.profiles[item.message.senderId]
                                                 val replyTarget = item.message.replyToId?.let { rid ->
-                                                    state.messages.firstOrNull { it.id == rid }
+                                                    state.messages.firstOrNull { it.id == rid }?.takeIf { it.deletedAt == null }
                                                 }
                                                 val replyName = replyTarget?.let {
                                                     if (it.senderId == myId) "You" else
@@ -490,8 +488,8 @@ fun ChatScreen(
                                                     read = readByOthers(state.readAt, myId, item.ts),
                                                     replyTo = replyTarget,
                                                     replyToName = replyName,
-                                                    onLongPress = if (item.message.deletedAt == null) ({ menuMessage = item.message }) else null,
-                                                    onSwipeReply = if (item.message.deletedAt == null) ({ replyingTo = item.message }) else null
+                                                    onLongPress = { menuMessage = item.message },
+                                                    onSwipeReply = { replyingTo = item.message }
                                                 )
                                             }
                                             is ChatItem.MealItem -> {
@@ -528,13 +526,13 @@ fun ChatScreen(
 
             menuMessage?.let { msg ->
                 val isLocal = msg.id.startsWith("local-")
-                val canEdit = !isLocal && msg.senderId == myId && msg.deletedAt == null &&
+                val canEdit = !isLocal && msg.senderId == myId &&
                     isWithinEditWindow(parseTimestamp(msg.createdAt), now)
-                val canDelete = !isLocal && msg.senderId == myId && msg.deletedAt == null
+                val canDelete = !isLocal && msg.senderId == myId
                 MessageActionOverlay(
                     canEdit = canEdit,
                     canDelete = canDelete,
-                    canCopy = msg.deletedAt == null,
+                    canCopy = true,
                     onDismiss = { menuMessage = null },
                     onReply = { replyingTo = msg; menuMessage = null },
                     onEdit = { editTarget = msg; menuMessage = null },
@@ -591,7 +589,7 @@ fun ChatScreen(
             dismissText = "Cancel"
         ) {
             Text(
-                text = "It will show as deleted for everyone. You can't undo this.",
+                text = "It will be removed for everyone. You can't undo this.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -758,29 +756,24 @@ private fun MessageBubble(
     onLongPress: (() -> Unit)? = null,
     onSwipeReply: (() -> Unit)? = null
 ) {
-    val deleted = message.deletedAt != null
-    val edited = message.editedAt != null && !deleted
+    val edited = message.editedAt != null
     val pending = message.id.startsWith("local-")
-    val showMeta = isLastInGroup || edited || pending || deleted
-    val a11yLabel = if (!deleted && !showSender && !isMine) {
+    val showMeta = isLastInGroup || edited || pending
+    val a11yLabel = if (!showSender && !isMine) {
         "${sender?.displayName ?: "Someone"}: ${message.body}"
     } else null
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val bubbleColor = when {
-        deleted -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-        isMine -> if (dark) PickleBubbleOutDark else PickleBubbleOut
-        else -> if (dark) PickleBubbleInDark else PickleBubbleIn
+    val bubbleColor = if (isMine) {
+        if (dark) PickleBubbleOutDark else PickleBubbleOut
+    } else {
+        if (dark) PickleBubbleInDark else PickleBubbleIn
     }
-    val bubbleText = when {
-        deleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-        isMine -> if (dark) PickleBubbleOutTextDark else PickleBubbleOutText
-        else -> MaterialTheme.colorScheme.onSurface
+    val bubbleText = if (isMine) {
+        if (dark) PickleBubbleOutTextDark else PickleBubbleOutText
+    } else {
+        MaterialTheme.colorScheme.onSurface
     }
-    val bubbleBorder = when {
-        deleted || isMine -> null
-        dark -> PickleBubbleInBorderDark
-        else -> PickleBubbleInBorder
-    }
+    val bubbleBorder = if (isMine) null else if (dark) PickleBubbleInBorderDark else PickleBubbleInBorder
     val quoteAccent = if (!isMine) MaterialTheme.colorScheme.primary else PickleSun
     val senderColor = senderColorFor(senderBaseColor, dark)
     val density = LocalDensity.current
@@ -898,7 +891,7 @@ private fun MessageBubble(
                 modifier = bubbleModifier,
                 horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
             ) {
-                if (!deleted && showSender && !isMine) {
+                if (showSender && !isMine) {
                     Text(
                         text = sender?.displayName ?: "Someone",
                         fontSize = 12.sp,
@@ -909,7 +902,7 @@ private fun MessageBubble(
                         modifier = Modifier.padding(bottom = 1.dp)
                     )
                 }
-                if (!deleted && message.replyToId != null) {
+                if (message.replyToId != null && replyTo != null && replyTo.deletedAt == null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -933,11 +926,7 @@ private fun MessageBubble(
                                 color = bubbleText.copy(alpha = 0.9f)
                             )
                             Text(
-                                text = when {
-                                    replyTo == null -> "Original message unavailable"
-                                    replyTo.deletedAt != null -> "This message was deleted"
-                                    else -> replyTo.body
-                                },
+                                text = replyTo.body,
                                 fontSize = 12.sp,
                                 color = bubbleText.copy(alpha = 0.75f),
                                 maxLines = 1,
@@ -948,11 +937,10 @@ private fun MessageBubble(
                     Spacer(Modifier.height(5.dp))
                 }
                 Text(
-                    text = if (deleted) "This message was deleted" else message.body,
+                    text = message.body,
                     color = bubbleText,
                     fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontStyle = if (deleted) FontStyle.Italic else null
+                    lineHeight = 20.sp
                 )
                 if (showMeta) {
                     Row(

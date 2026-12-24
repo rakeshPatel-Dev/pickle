@@ -105,7 +105,7 @@ class ChatViewModel @Inject constructor(
                 val readAt = memberRows.associate { it.userId to parseTimestamp(it.lastReadAt) }
                 val messages = chatRepository.fetchMessages(conversationId)
                 val pending = outbox.pendingFor(conversationId)
-                val allMessages = (messages + pending)
+                val allMessages = (messages.filter { it.deletedAt == null } + pending)
                     .distinctBy { it.id }
                     .sortedBy { it.createdAt }
                 val invitations = chatRepository.fetchInvitations(conversationId)
@@ -143,7 +143,7 @@ class ChatViewModel @Inject constructor(
                 val cached = offlineCache.loadChat(conversationId)
                 val pending = outbox.pendingFor(conversationId)
                 if (cached != null) {
-                    val messages = (cached.messages + pending)
+                    val messages = (cached.messages.filter { it.deletedAt == null } + pending)
                         .distinctBy { it.id }
                         .sortedBy { it.createdAt }
                     _state.update {
@@ -271,11 +271,8 @@ class ChatViewModel @Inject constructor(
     fun deleteMessage(messageId: String) {
         if (messageId.startsWith("local-")) return
         val original = _state.value.messages.firstOrNull { it.id == messageId } ?: return
-        val deletedAt = OffsetDateTime.now(ZoneOffset.UTC).toString()
         _state.update { s ->
-            s.copy(messages = s.messages.map {
-                if (it.id == messageId) it.copy(body = "", deletedAt = deletedAt) else it
-            })
+            s.copy(messages = s.messages.filterNot { it.id == messageId })
         }
         viewModelScope.launch {
             runCatching { chatRepository.deleteMessage(messageId) }
@@ -450,6 +447,9 @@ class ChatViewModel @Inject constructor(
 
     private fun upsertMessage(msg: Message) {
         _state.update { s ->
+            if (msg.deletedAt != null) {
+                return@update s.copy(messages = s.messages.filterNot { it.id == msg.id })
+            }
             val exists = s.messages.any { it.id == msg.id }
             val updated = if (exists) s.messages.map { if (it.id == msg.id) msg else it }
             else s.messages + msg

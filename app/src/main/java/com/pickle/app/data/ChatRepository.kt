@@ -59,9 +59,10 @@ class ChatRepository @Inject constructor(
             .select {
                 filter { eq("conversation_id", conversationId) }
                 order("created_at", Order.DESCENDING)
-                limit(1)
+                limit(20)
             }
-            .decodeSingleOrNull()
+            .decodeList<Message>()
+            .firstOrNull { it.deletedAt == null }
 
     suspend fun fetchLatestInvitation(conversationId: String): MealInvitation? =
         supabase.from("meal_invitations")
