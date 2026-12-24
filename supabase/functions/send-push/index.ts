@@ -131,7 +131,8 @@ async function memberTokens(conversationId: string, excludeUserId: string): Prom
     .from("conversation_members")
     .select("user_id")
     .eq("conversation_id", conversationId)
-    .neq("user_id", excludeUserId);
+    .neq("user_id", excludeUserId)
+    .eq("muted", false);
   const ids = (members ?? []).map((m) => m.user_id);
   if (ids.length === 0) return [];
   const { data: tokens } = await supabase
@@ -141,7 +142,14 @@ async function memberTokens(conversationId: string, excludeUserId: string): Prom
   return (tokens ?? []).map((t) => t.token).filter(Boolean);
 }
 
-async function userTokens(userId: string): Promise<string[]> {
+async function userTokens(userId: string, conversationId: string): Promise<string[]> {
+  const { data: membership } = await supabase
+    .from("conversation_members")
+    .select("muted")
+    .eq("conversation_id", conversationId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (membership?.muted) return [];
   const { data } = await supabase
     .from("device_tokens")
     .select("token")
@@ -185,7 +193,7 @@ async function handleRecord(
       .maybeSingle();
     if (!invitation || invitation.sender_id === record.user_id) return { sent: 0, failed: 0 };
 
-    const tokens = await userTokens(invitation.sender_id);
+    const tokens = await userTokens(invitation.sender_id, invitation.conversation_id);
     const label = responseLabels[record.response as string] ?? (record.response as string);
     return await sendToTokens(account, tokens, {
       title: `Your ${invitation.meal_type} plan`,

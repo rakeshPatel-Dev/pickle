@@ -42,6 +42,16 @@ class ChatRepository @Inject constructor(
         )
     }
 
+    suspend fun setConversationMuted(conversationId: String, muted: Boolean) {
+        supabase.postgrest.rpc(
+            "set_conversation_muted",
+            buildJsonObject {
+                put("p_conversation", JsonPrimitive(conversationId))
+                put("p_muted", JsonPrimitive(muted))
+            }
+        )
+    }
+
     suspend fun fetchMembers(conversationIds: List<String>): List<ConversationMember> {
         if (conversationIds.isEmpty()) return emptyList()
         return supabase.from("conversation_members")

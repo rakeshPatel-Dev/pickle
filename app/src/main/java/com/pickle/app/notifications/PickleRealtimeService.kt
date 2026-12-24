@@ -7,10 +7,12 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.pickle.app.data.AuthRepository
 import com.pickle.app.data.ChatRepository
 import com.pickle.app.data.Conversation
+import com.pickle.app.data.ConversationMember
 import com.pickle.app.data.InvitationResponse
 import com.pickle.app.data.MealInvitation
 import com.pickle.app.data.Message
 import com.pickle.app.util.ActiveChat
+import com.pickle.app.util.AppPreferences
 import com.pickle.app.util.parseTimestamp
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.jan.supabase.SupabaseClient
@@ -67,6 +69,11 @@ class PickleRealtimeService : Service() {
             .getOrDefault(emptyList())
             .associateBy { it.id }
             .toMutableMap()
+        runCatching {
+            chatRepository.fetchMembershipsFor(myId).forEach {
+                AppPreferences.setConversationMuted(myId, it.conversationId, it.muted)
+            }
+        }
         val myInvitations = runCatching { chatRepository.fetchInvitationsBySender(myId) }
             .getOrDefault(emptyList())
             .associate { it.id to (it.conversationId to it.mealType) }
@@ -86,6 +93,7 @@ class PickleRealtimeService : Service() {
         val messageFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "messages" }
         val invitationFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "meal_invitations" }
         val responseFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "invitation_responses" }
+        val memberFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "conversation_members" }
 
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             messageFlow.collect { action ->
@@ -93,6 +101,7 @@ class PickleRealtimeService : Service() {
                     is PostgresAction.Insert -> {
                         val msg = action.decodeRecordOrNull<Message>() ?: return@collect
                         if (msg.senderId == myId) return@collect
+                        if (AppPreferences.isConversationMuted(myId, msg.conversationId)) return@collect
                         if (ActiveChat.isViewing(msg.conversationId)) {
                             NotificationHelper.clearConversation(this@PickleRealtimeService, msg.conversationId)
                             return@collect
@@ -127,6 +136,7 @@ class PickleRealtimeService : Service() {
                             return@collect
                         }
                         if (msg.editedAt == null) return@collect
+                        if (AppPreferences.isConversationMuted(myId, msg.conversationId)) return@collect
                         val conversation = conversationFor(msg.conversationId)
                         val senderName = nameOf(msg.senderId)
                         val isGroup = conversation?.type == "group"
@@ -162,6 +172,7 @@ class PickleRealtimeService : Service() {
                     return@collect
                 }
                 if (ActiveChat.isViewing(inv.conversationId)) return@collect
+                if (AppPreferences.isConversationMuted(myId, inv.conversationId)) return@collect
                 NotificationHelper.showInvitation(
                     this@PickleRealtimeService,
                     inv.id,
@@ -181,6 +192,7 @@ class PickleRealtimeService : Service() {
                 if (resp.userId == myId) return@collect
                 val (conversationId, mealType) = myInvitations[resp.invitationId] ?: return@collect
                 if (ActiveChat.isViewing(conversationId)) return@collect
+                if (AppPreferences.isConversationMuted(myId, conversationId)) return@collect
                 val label = responseLabel(resp.response)
                 NotificationHelper.showResponse(
                     this@PickleRealtimeService,
@@ -188,6 +200,22 @@ class PickleRealtimeService : Service() {
                     "Your $mealType plan",
                     "${nameOf(resp.userId)} is $label",
                     conversationId
+                )
+            }
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            memberFlow.collect { action ->
+                val member = when (action) {
+                    is PostgresAction.Insert -> action.decodeRecordOrNull<ConversationMember>()
+                    is PostgresAction.Update -> action.decodeRecordOrNull<ConversationMember>()
+                    is PostgresAction.Delete -> action.decodeOldRecordOrNull<ConversationMember>()
+                    else -> null
+                } ?: return@collect
+                if (member.userId != myId) return@collect
+                AppPreferences.setConversationMuted(
+                    myId,
+                    member.conversationId,
+                    action !is PostgresAction.Delete && member.muted
                 )
             }
         }

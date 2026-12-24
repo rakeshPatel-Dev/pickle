@@ -4,6 +4,7 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.pickle.app.data.AuthRepository
 import com.pickle.app.util.ActiveChat
+import com.pickle.app.util.AppPreferences
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,8 @@ class PickleFirebaseService : FirebaseMessagingService() {
         val body = data["body"] ?: message.notification?.body ?: return
         val conversationId = data["conversation_id"] ?: return
         if (ActiveChat.isViewing(conversationId)) return
+        val myId = authRepository.currentUserId() ?: return
+        if (AppPreferences.isConversationMuted(myId, conversationId)) return
         val id = data["id"] ?: (title + body).hashCode().toString()
         val isInvite = data["type"] == "invitation" || data["type"] == "response"
         if (isInvite) {

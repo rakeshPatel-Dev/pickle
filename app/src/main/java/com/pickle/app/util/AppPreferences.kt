@@ -12,6 +12,7 @@ object AppPreferences {
     private const val KEY_MESSAGES = "notify_messages"
     private const val KEY_PLANS = "notify_plans"
     private const val KEY_LAST_USER = "last_user_id"
+    private const val KEY_MUTED_PREFIX = "muted_conversations_"
 
     private var prefs: SharedPreferences? = null
 
@@ -63,4 +64,20 @@ object AppPreferences {
 
     fun allowMessageNotifications(): Boolean = _notifyMessages.value
     fun allowPlanNotifications(): Boolean = _notifyPlans.value
+
+    fun mutedConversations(userId: String): Set<String> =
+        prefs?.getStringSet(KEY_MUTED_PREFIX + userId, emptySet())?.toSet() ?: emptySet()
+
+    fun setMutedConversations(userId: String, conversationIds: Set<String>) {
+        prefs?.edit()?.putStringSet(KEY_MUTED_PREFIX + userId, HashSet(conversationIds))?.apply()
+    }
+
+    fun setConversationMuted(userId: String, conversationId: String, muted: Boolean) {
+        val current = mutedConversations(userId).toMutableSet()
+        if (muted) current.add(conversationId) else current.remove(conversationId)
+        setMutedConversations(userId, current)
+    }
+
+    fun isConversationMuted(userId: String, conversationId: String): Boolean =
+        conversationId in mutedConversations(userId)
 }

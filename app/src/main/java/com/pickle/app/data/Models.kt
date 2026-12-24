@@ -36,7 +36,8 @@ data class ConversationMember(
     @SerialName("user_id") val userId: String,
     @SerialName("joined_at") val joinedAt: String = "",
     @SerialName("last_read_at") val lastReadAt: String = "",
-    @SerialName("hidden_at") val hiddenAt: String? = null
+    @SerialName("hidden_at") val hiddenAt: String? = null,
+    val muted: Boolean = false
 )
 
 @Serializable
