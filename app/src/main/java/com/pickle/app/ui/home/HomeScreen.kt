@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Settings
@@ -124,6 +126,7 @@ fun HomeScreen(
     var wasOnline by remember { mutableStateOf(isOnline) }
     var showGroupDialog by remember { mutableStateOf(false) }
     var showNewChatDialog by remember { mutableStateOf(false) }
+    var menuTarget by remember { mutableStateOf<ConversationSummary?>(null) }
     var deleteTarget by remember { mutableStateOf<ConversationSummary?>(null) }
     var tab by rememberSaveable { mutableStateOf(MainTab.Chats) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -197,7 +200,7 @@ fun HomeScreen(
                     isOnline = isOnline,
                     reducedMotion = reducedMotion,
                     onOpenChat = onOpenChat,
-                    onDeleteChat = { deleteTarget = it },
+                    onChatMenu = { menuTarget = it },
                     onStartDirect = { friendId -> viewModel.startDirect(friendId) { onOpenChat(it) } },
                     onOpenSettings = { tab = MainTab.Settings }
                 )
@@ -251,6 +254,33 @@ fun HomeScreen(
                 }
             }
         )
+    }
+
+    menuTarget?.let { target ->
+        PickleDialog(
+            onDismiss = { menuTarget = null },
+            title = target.title,
+            icon = if (target.muted) Icons.Filled.NotificationsOff else Icons.Filled.Notifications,
+            dismissText = "Cancel"
+        ) {
+            Column {
+                ChatMenuAction(
+                    label = if (target.muted) "Unmute notifications" else "Mute notifications",
+                    icon = if (target.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff
+                ) {
+                    menuTarget = null
+                    viewModel.setConversationMuted(target.conversation.id, !target.muted)
+                }
+                ChatMenuAction(
+                    label = "Delete chat",
+                    icon = Icons.Filled.Delete,
+                    color = PickleDanger
+                ) {
+                    menuTarget = null
+                    deleteTarget = target
+                }
+            }
+        }
     }
 
     deleteTarget?.let { target ->
@@ -336,7 +366,7 @@ private fun ChatsTab(
     isOnline: Boolean,
     reducedMotion: Boolean,
     onOpenChat: (String) -> Unit,
-    onDeleteChat: (ConversationSummary) -> Unit,
+    onChatMenu: (ConversationSummary) -> Unit,
     onStartDirect: (String) -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -451,7 +481,7 @@ private fun ChatsTab(
                     online = false,
                     modifier = Modifier,
                     onClick = { onOpenChat(summary.conversation.id) },
-                    onLongClick = { onDeleteChat(summary) }
+                    onLongClick = { onChatMenu(summary) }
                 )
             }
         }
@@ -470,7 +500,7 @@ private fun ChatsTab(
                     online = summary.otherUserId != null && summary.otherUserId in onlineUsers,
                     modifier = Modifier,
                     onClick = { onOpenChat(summary.conversation.id) },
-                    onLongClick = { onDeleteChat(summary) }
+                    onLongClick = { onChatMenu(summary) }
                 )
             }
         }
@@ -546,15 +576,27 @@ private fun ConversationRow(
         Spacer(Modifier.width(12.dp))
         val unread = summary.unreadCount > 0
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = summary.title,
-                fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.SemiBold,
-                fontSize = 15.sp,
-                color = if (unread) MaterialTheme.colorScheme.onBackground
-                else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = summary.title,
+                    fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    color = if (unread) MaterialTheme.colorScheme.onBackground
+                    else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (summary.muted) {
+                    Spacer(Modifier.width(5.dp))
+                    Icon(
+                        imageVector = Icons.Filled.NotificationsOff,
+                        contentDescription = "Muted",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
             Text(
                 text = summary.preview,
                 fontSize = 13.sp,
@@ -591,6 +633,27 @@ private fun ConversationRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ChatMenuAction(
+    label: String,
+    icon: ImageVector,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(text = label, color = color, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
     }
 }
 

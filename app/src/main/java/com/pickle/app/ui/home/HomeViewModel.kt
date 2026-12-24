@@ -47,7 +47,8 @@ data class ConversationSummary(
     val memberCount: Int,
     val isGroup: Boolean,
     val unreadCount: Int = 0,
-    val otherUserId: String? = null
+    val otherUserId: String? = null,
+    val muted: Boolean = false
 )
 
 @Serializable
@@ -143,6 +144,10 @@ class HomeViewModel @Inject constructor(
                 val conversations = chatRepository.fetchConversationsFor(myId)
                 val memberships = chatRepository.fetchMembershipsFor(myId).associateBy { it.conversationId }
                 val hiddenAtByConversation = memberships.mapValues { parseTimestamp(it.value.hiddenAt) }
+                AppPreferences.setMutedConversations(
+                    myId,
+                    memberships.values.filter { it.muted }.map { it.conversationId }.toSet()
+                )
                 val members = chatRepository.fetchMembers(conversations.map { it.id }).groupBy { it.conversationId }
 
                 val summaries = conversations.mapNotNull { conv ->
@@ -191,7 +196,8 @@ class HomeViewModel @Inject constructor(
                         memberCount = memberIds.size,
                         isGroup = conv.type == "group",
                         unreadCount = unreadCount,
-                        otherUserId = other?.id
+                        otherUserId = other?.id,
+                        muted = myMembership?.muted == true
                     )
                 }.sortedByDescending { it.lastTimestamp }
 
@@ -296,6 +302,26 @@ class HomeViewModel @Inject constructor(
             runCatching { chatRepository.hideConversation(conversationId) }
                 .onFailure { e ->
                     _state.value = previous.copy(error = friendlyError(e, "Could not delete chat"))
+                }
+        }
+    }
+
+    fun setConversationMuted(conversationId: String, muted: Boolean) {
+        val myId = authRepository.currentUserId() ?: return
+        val previous = _state.value
+        _state.update { s ->
+            s.copy(
+                summaries = s.summaries.map {
+                    if (it.conversation.id == conversationId) it.copy(muted = muted) else it
+                }
+            )
+        }
+        AppPreferences.setConversationMuted(myId, conversationId, muted)
+        viewModelScope.launch {
+            runCatching { chatRepository.setConversationMuted(conversationId, muted) }
+                .onFailure { e ->
+                    AppPreferences.setConversationMuted(myId, conversationId, !muted)
+                    _state.value = previous.copy(error = friendlyError(e, "Could not update mute"))
                 }
         }
     }
