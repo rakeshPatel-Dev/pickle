@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +58,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.pickle.app.R
 import com.pickle.app.ui.theme.PickleAvatarPalette
 import com.pickle.app.ui.theme.PickleOnAccent
 import com.pickle.app.ui.theme.PickleOnline
@@ -154,8 +159,18 @@ fun PickleAvatar(
                 .background(color = resolvedColor, shape = shape),
             contentAlignment = Alignment.Center
         ) {
+            val isMailBot = name.trim().equals("Mail Bot", ignoreCase = true)
             val glyph = icon ?: if (isGroup) Icons.Filled.Groups else null
-            if (glyph != null) {
+            if (isMailBot) {
+                Image(
+                    painter = painterResource(R.drawable.mailbot_avatar),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(shape)
+                )
+            } else if (glyph != null) {
                 Icon(
                     imageVector = glyph,
                     contentDescription = null,
