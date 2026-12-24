@@ -504,7 +504,8 @@ fun ChatScreen(
                                                     myId = myId,
                                                     online = isOnline,
                                                     now = now,
-                                                    onRespond = { r -> viewModel.respond(inv.id, r) }
+                                                    onRespond = { r -> viewModel.respond(inv.id, r) },
+                                                    onClose = { viewModel.closeInvitation(inv.id) }
                                                 )
                                             }
                                         }
@@ -997,7 +998,8 @@ private fun MealCard(
     myId: String?,
     online: Boolean,
     now: Long,
-    onRespond: (String) -> Unit
+    onRespond: (String) -> Unit,
+    onClose: () -> Unit
 ) {
     val expiresAt = parseTimestamp(invitation.expiresAt)
     val expired = expiresAt <= now
@@ -1103,6 +1105,30 @@ private fun MealCard(
                         color = PickleOnAccent.copy(alpha = 0.94f),
                         style = MaterialTheme.typography.labelMedium
                     )
+                }
+                if (isMine) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(PickleOnAccent.copy(alpha = 0.20f))
+                            .clickable(enabled = online) { onClose() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = null,
+                            tint = PickleOnAccent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Close",
+                            color = PickleOnAccent,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))

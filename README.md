@@ -15,7 +15,7 @@ Kotlin · Jetpack Compose (Material 3) · MVVM · Hilt · Navigation Compose · 
 - Invitation-only signup with static code `PICKLE2026` (max 5 users)
 - Username/password login with persisted session
 - Direct and group chats with real-time messages, edit/delete your own messages (long-press), pending/read not needed
-- Meal invitations (🍳 / 🍛 / 🍽) with Going / Maybe / Not going / Wait for me responses, live counts and 20-minute expiry enforced server-side
+- Meal invitations (🍳 / 🍛 / 🍽) with Going / Maybe / Not going / Wait for me responses, live counts, sender-closeable and 15-minute expiry enforced server-side
 - Background notifications via realtime foreground service, tap-to-open chat
 - Playful Material 3 UI, light/dark
 

@@ -295,7 +295,7 @@ class ChatViewModel @Inject constructor(
             senderId = myId,
             mealType = mealType,
             scheduledFor = null,
-            expiresAt = now.plusMinutes(20).toString(),
+            expiresAt = now.plusMinutes(15).toString(),
             createdAt = now.toString()
         )
         addInvitation(optimistic)
@@ -319,6 +319,19 @@ class ChatViewModel @Inject constructor(
                             error = friendlyError(e, "Invite failed to send")
                         )
                     }
+                }
+        }
+    }
+
+    fun closeInvitation(invitationId: String) {
+        if (invitationId.startsWith("local-")) return
+        val original = _state.value.invitations.firstOrNull { it.id == invitationId } ?: return
+        upsertInvitation(original.copy(expiresAt = OffsetDateTime.now(ZoneOffset.UTC).toString()))
+        viewModelScope.launch {
+            runCatching { chatRepository.closeInvitation(invitationId) }
+                .onFailure { e ->
+                    upsertInvitation(original)
+                    _state.update { it.copy(error = friendlyError(e, "Could not close invitation")) }
                 }
         }
     }
@@ -457,10 +470,16 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    private fun addInvitation(inv: MealInvitation) {
+    private fun addInvitation(inv: MealInvitation) = upsertInvitation(inv)
+
+    private fun upsertInvitation(inv: MealInvitation) {
         _state.update { s ->
-            if (s.invitations.any { it.id == inv.id }) s
-            else s.copy(invitations = (s.invitations + inv).sortedBy { it.createdAt })
+            val updated = if (s.invitations.any { it.id == inv.id }) {
+                s.invitations.map { if (it.id == inv.id) inv else it }
+            } else {
+                s.invitations + inv
+            }
+            s.copy(invitations = updated.sortedBy { it.createdAt })
         }
     }
 
@@ -526,7 +545,11 @@ class ChatViewModel @Inject constructor(
                     }
                     launch(start = CoroutineStart.UNDISPATCHED) {
                         invitations.collect { action ->
-                            val inv = (action as? PostgresAction.Insert)?.decodeRecordOrNull<MealInvitation>() ?: return@collect
+                            val inv = when (action) {
+                                is PostgresAction.Insert -> action.decodeRecordOrNull<MealInvitation>()
+                                is PostgresAction.Update -> action.decodeRecordOrNull<MealInvitation>()
+                                else -> null
+                            } ?: return@collect
                             addInvitation(inv)
                         }
                     }

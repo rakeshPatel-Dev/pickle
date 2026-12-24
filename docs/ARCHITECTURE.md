@@ -17,7 +17,7 @@ Pickle is a private Android app for up to 5 friends to coordinate meals (breakfa
 | Group chats | Create with name + selected friends, rename, add/remove members, leave group. Any member can manage (no owner — trimmed v1). A group with zero members left is deleted automatically (cascades messages/invitations). |
 | Text messaging | Real-time send/receive, multiline, sender names in groups, timestamps, optimistic append. Consecutive messages from one person within 2 minutes collapse into one group (name, joined bubble corners and clock shown once per group). Swipe received messages right / your own messages left to reply (reply arrow + haptic at the 56dp threshold), or long-press for the menu. A short bundled ogg (`res/raw/send_sound.ogg`, SoundPool, `USAGE_ASSISTANCE_SONIFICATION`) plays once the server confirms a send; offline-queued messages stay silent and silent/vibrate mode mutes it. Your own messages carry a clock icon while queued in the outbox, a single tick once the server has them, and a green double tick when every other member's `conversation_members.last_read_at` is at or past the message (`readByOthers`); no per-device "delivered" state is tracked. Long-press your own message within 2 minutes of sending to Edit (shows “· edited”) or Delete (shows “This message was deleted”); others cannot edit/delete it. |
 | Meal invitations | One-tap 🍳 Breakfast / 🍛 Lunch / 🍽 Dinner buttons. Rendered as colourful cards with countdown, expiry, and 4 response buttons: Going 🙌, Maybe 🤔, Not going 🙅, Wait for me 🏃. Responses are live for everyone, changeable until expiry. |
-| Expiry | Default 20 minutes. Enforced **server-side** by a Postgres trigger (`INVITATION_EXPIRED`) plus RLS checks; UI just disables buttons. |
+| Expiry | Default 15 minutes; the sender can close their own invitation early via `close_invitation` RPC (sets `expires_at = now()`). Enforced **server-side** by a Postgres trigger (`INVITATION_EXPIRED`) plus RLS checks; UI just disables buttons. |
 | Notifications | Foreground realtime service listens to Supabase and posts notifications for messages, new invitations and responses to your invitations. Tapping a notification opens that chat. Also handles FCM data messages if a sender is added later. |
 | Profile | Edit display name, view username/invite code/version, logout. |
 | Theme | Playful Material 3 visuals, system light/dark. |
@@ -64,7 +64,7 @@ docs/
 | `conversations` | Direct or group chat | `type` (`direct`/`group`), `name`, `direct_key` unique |
 | `conversation_members` | Membership join table | PK `(conversation_id, user_id)` |
 | `messages` | Text messages (sender can edit/soft-delete own) | `conversation_id`, `sender_id`, `body`, `created_at`, `edited_at`, `deleted_at` |
-| `meal_invitations` | Structured meal invite | `meal_type`, `expires_at` default `now()+20m`, `scheduled_for` |
+| `meal_invitations` | Structured meal invite | `meal_type`, `expires_at` default `now()+15m`, `scheduled_for` |
 | `invitation_responses` | One response per user per invitation | PK `(invitation_id, user_id)`, `response` |
 | `device_tokens` | FCM token per user (for future push sender) | `user_id` PK, `token` |
 

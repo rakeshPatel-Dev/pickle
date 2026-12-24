@@ -153,6 +153,13 @@ class ChatRepository @Inject constructor(
             .decodeSingle()
 
 
+    suspend fun closeInvitation(invitationId: String) {
+        supabase.postgrest.rpc(
+            "close_invitation",
+            buildJsonObject { put("p_invitation", JsonPrimitive(invitationId)) }
+        )
+    }
+
     suspend fun fetchInvitationsBySender(userId: String): List<MealInvitation> =
         supabase.from("meal_invitations")
             .select { filter { eq("sender_id", userId) } }
