@@ -11,12 +11,14 @@ import com.pickle.app.data.Profile
 import com.pickle.app.data.local.HomeCache
 import com.pickle.app.data.local.OfflineCache
 import com.pickle.app.data.local.OutboxManager
+import com.pickle.app.util.AppPreferences
 import com.pickle.app.util.PresenceManager
 import com.pickle.app.util.friendlyError
 import com.pickle.app.util.isOfflineError
 import com.pickle.app.util.parseTimestamp
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
@@ -31,6 +33,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
 
@@ -74,19 +78,61 @@ class HomeViewModel @Inject constructor(
     presenceManager: PresenceManager
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(HomeUiState())
+    private val _state = MutableStateFlow(initialState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
+
+    private fun initialState(): HomeUiState {
+        val expectedId = authRepository.currentUserId() ?: AppPreferences.lastUserId ?: return HomeUiState()
+        val cached = offlineCache.peekHome()?.takeIf { it.userId == expectedId } ?: return HomeUiState()
+        return HomeUiState(
+            loading = false,
+            profile = cached.profile,
+            friends = cached.friends,
+            allUserIds = ((cached.friends.map { it.id }) + listOfNotNull(cached.profile?.id)).distinct(),
+            summaries = cached.summaries,
+            meals = cached.meals
+        )
+    }
     val onlineUsers: StateFlow<Set<String>> = presenceManager.onlineUsers
     private var channelId: String? = null
+    private var realtimeStarted = false
+    private val reloadMutex = Mutex()
 
     init {
-        reload()
-        listenRealtime()
+        viewModelScope.launch {
+            loadCachedHome()
+            authRepository.sessionStatus.collect { status ->
+                if (status is SessionStatus.Authenticated) {
+                    if (!realtimeStarted) {
+                        realtimeStarted = true
+                        listenRealtime()
+                    }
+                    reload()
+                }
+            }
+        }
+    }
+
+    private suspend fun loadCachedHome() {
+        val expectedId = authRepository.currentUserId() ?: AppPreferences.lastUserId ?: return
+        val cached = offlineCache.loadHome()?.takeIf { it.userId == expectedId } ?: return
+        _state.update { current ->
+            if (!current.loading) current
+            else current.copy(
+                loading = false,
+                profile = cached.profile,
+                friends = cached.friends,
+                allUserIds = ((cached.friends.map { it.id }) + listOfNotNull(cached.profile?.id)).distinct(),
+                summaries = cached.summaries,
+                meals = cached.meals
+            )
+        }
     }
 
     fun reload() {
         val myId = authRepository.currentUserId() ?: return
         viewModelScope.launch {
+            reloadMutex.withLock {
             outbox.flush()
             runCatching {
                 val profile = authRepository.fetchProfile(myId)
@@ -172,8 +218,12 @@ class HomeViewModel @Inject constructor(
                 authRepository.touchLastActive(myId)
                 val friends = profiles.filter { p -> p.id != myId }
                 val allUserIds = profileMap.keys.toList()
-                _state.update {
-                    it.copy(
+                _state.update { s ->
+                    if (!s.loading && s.profile == profile && s.friends == friends &&
+                        s.allUserIds == allUserIds && s.summaries == summaries &&
+                        s.meals == meals && s.error == null
+                    ) s
+                    else s.copy(
                         loading = false,
                         profile = profile,
                         friends = friends,
@@ -183,26 +233,33 @@ class HomeViewModel @Inject constructor(
                         error = null
                     )
                 }
-                offlineCache.saveHome(HomeCache(profile, friends, summaries, meals))
+                offlineCache.saveHome(
+                    HomeCache(myId, profile, friends, summaries, meals)
+                )
+                AppPreferences.setLastUserId(myId)
             }.onFailure { e ->
-                val cached = offlineCache.loadHome()
+                val cached = offlineCache.loadHome()?.takeIf { it.userId == myId }
                 if (cached != null) {
-                    _state.update {
-                        it.copy(
+                    _state.update { s ->
+                        if (!s.loading && s.profile != null) s
+                        else s.copy(
                             loading = false,
                             profile = cached.profile,
                             friends = cached.friends,
                             allUserIds = ((cached.friends.map { it.id }) + listOfNotNull(cached.profile?.id)).distinct(),
                             summaries = cached.summaries,
-                            meals = cached.meals,
-                            error = if (isOfflineError(e)) null else friendlyError(e, "Could not load chats")
+                            meals = cached.meals
                         )
                     }
-                } else {
-                    _state.update {
-                        it.copy(loading = false, error = friendlyError(e, "Could not load chats"))
-                    }
                 }
+                _state.update { s ->
+                    s.copy(
+                        loading = false,
+                        error = if (isOfflineError(e) || s.profile != null) null
+                        else friendlyError(e, "Could not load chats")
+                    )
+                }
+            }
             }
         }
     }

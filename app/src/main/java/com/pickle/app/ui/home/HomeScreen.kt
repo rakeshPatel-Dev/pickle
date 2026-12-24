@@ -404,11 +404,7 @@ private fun ChatsTab(
                             friend = friend,
                             color = userColorFor(friend.id, allUserIds),
                             online = friend.id in onlineUsers,
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = if (reducedMotion) null else tween(220),
-                                placementSpec = if (reducedMotion) null else spring(stiffness = Spring.StiffnessMediumLow),
-                                fadeOutSpec = if (reducedMotion) null else tween(150)
-                            ),
+                            modifier = Modifier,
                             onClick = { onStartDirect(friend.id) }
                         )
                     }
@@ -453,11 +449,7 @@ private fun ChatsTab(
                     summary = summary,
                     color = null,
                     online = false,
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = if (reducedMotion) null else tween(220),
-                        placementSpec = if (reducedMotion) null else spring(stiffness = Spring.StiffnessMediumLow),
-                        fadeOutSpec = if (reducedMotion) null else tween(150)
-                    ),
+                    modifier = Modifier,
                     onClick = { onOpenChat(summary.conversation.id) },
                     onLongClick = { onDeleteChat(summary) }
                 )
@@ -476,11 +468,7 @@ private fun ChatsTab(
                     summary = summary,
                     color = summary.otherUserId?.let { userColorFor(it, allUserIds) },
                     online = summary.otherUserId != null && summary.otherUserId in onlineUsers,
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = if (reducedMotion) null else tween(220),
-                        placementSpec = if (reducedMotion) null else spring(stiffness = Spring.StiffnessMediumLow),
-                        fadeOutSpec = if (reducedMotion) null else tween(150)
-                    ),
+                    modifier = Modifier,
                     onClick = { onOpenChat(summary.conversation.id) },
                     onLongClick = { onDeleteChat(summary) }
                 )

@@ -87,6 +87,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -272,16 +273,31 @@ fun ChatScreen(
 
     val activeTyperIds = activeTypers(state.typing, now)
     val showTyping = activeTyperIds.isNotEmpty()
+    var didInitialScroll by remember { mutableStateOf(false) }
+    val nearBottom by remember(listState) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 3
+        }
+    }
 
-    LaunchedEffect(items.size, keyboardOpen, showTyping) {
+    LaunchedEffect(items.size, showTyping) {
         if (items.isEmpty()) return@LaunchedEffect
         val lastIndex = items.lastIndex + if (showTyping) 1 else 0
-        if (keyboardOpen) {
+        if (!didInitialScroll) {
+            listState.scrollToItem(lastIndex)
+            didInitialScroll = true
+        } else if (nearBottom) {
+            listState.animateScrollToItem(lastIndex)
+        }
+    }
+
+    LaunchedEffect(keyboardOpen) {
+        if (keyboardOpen && didInitialScroll && nearBottom && items.isNotEmpty()) {
             // Wait for the IME resize animation before snapping to the newest message.
             delay(280)
-            listState.scrollToItem(lastIndex)
-        } else {
-            listState.animateScrollToItem(lastIndex)
+            listState.scrollToItem(items.lastIndex + if (showTyping) 1 else 0)
         }
     }
 
@@ -374,11 +390,9 @@ fun ChatScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(padding),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("Loading chat…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                            .padding(padding)
+                            .background(MaterialTheme.colorScheme.background)
+                    )
                 } else {
                     Column(
                         modifier = Modifier
@@ -426,11 +440,7 @@ fun ChatScreen(
                                         is ChatItem.MealItem -> "i-${item.invitation.id}"
                                     }
                                 }) { index ->
-                                    val itemModifier = Modifier.animateItem(
-                                        fadeInSpec = if (reducedMotion) null else tween(220),
-                                        placementSpec = if (reducedMotion) null else spring(stiffness = Spring.StiffnessMediumLow),
-                                        fadeOutSpec = if (reducedMotion) null else tween(150)
-                                    )
+                                    val itemModifier = Modifier
                                     val item = items[index]
                                     val previousTs = items.getOrNull(index - 1)?.ts
                                     val showDateHeader = previousTs == null ||

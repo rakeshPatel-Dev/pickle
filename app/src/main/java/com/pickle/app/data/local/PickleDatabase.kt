@@ -12,8 +12,14 @@ interface CacheDao {
     @Query("select payload from snapshots where key = :key")
     suspend fun get(key: String): String?
 
+    @Query("select * from snapshots")
+    suspend fun all(): List<CacheEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entity: CacheEntity)
+
+    @Query("delete from snapshots")
+    suspend fun clear()
 }
 
 @Dao
@@ -29,6 +35,9 @@ interface OutboxDao {
 
     @Query("delete from outbox where id = :id")
     suspend fun delete(id: String)
+
+    @Query("delete from outbox")
+    suspend fun clear()
 }
 
 @Database(entities = [CacheEntity::class, OutboxEntity::class], version = 1, exportSchema = false)

@@ -1,6 +1,8 @@
 package com.pickle.app.data
 
 import com.pickle.app.BuildConfig
+import com.pickle.app.data.local.OfflineCache
+import com.pickle.app.util.AppPreferences
 import com.pickle.app.util.friendlyError
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
@@ -31,7 +33,8 @@ import javax.inject.Singleton
 class AuthRepository @Inject constructor(
     private val supabase: SupabaseClient,
     private val http: HttpClient,
-    private val json: Json
+    private val json: Json,
+    private val offlineCache: OfflineCache
 ) {
     val sessionStatus: StateFlow<SessionStatus> = supabase.auth.sessionStatus
 
@@ -103,6 +106,8 @@ class AuthRepository @Inject constructor(
     }
 
     suspend fun logout() {
+        AppPreferences.clearLastUserId()
+        runCatching { offlineCache.clearAll() }
         runCatching { supabase.realtime.removeAllChannels() }
         supabase.auth.signOut()
     }

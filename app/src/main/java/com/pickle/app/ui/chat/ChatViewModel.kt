@@ -16,15 +16,18 @@ import com.pickle.app.data.local.ChatCache
 import com.pickle.app.data.local.OfflineCache
 import com.pickle.app.data.local.OutboxManager
 import com.pickle.app.util.ActiveChat
+import com.pickle.app.util.AppPreferences
 import com.pickle.app.util.PresenceManager
 import com.pickle.app.util.friendlyError
 import com.pickle.app.util.isOfflineError
 import com.pickle.app.util.isWithinEditWindow
+import com.pickle.app.util.mergeMessages
 import com.pickle.app.util.parseTimestamp
 import com.pickle.app.util.SendSound
 import com.pickle.app.util.TypingSound
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.broadcast
@@ -77,17 +80,70 @@ class ChatViewModel @Inject constructor(
 ) : ViewModel() {
 
     val conversationId: String = savedStateHandle.get<String>("conversationId") ?: ""
-    private val _state = MutableStateFlow(ChatUiState(myId = authRepository.currentUserId()))
+    private val _state = MutableStateFlow(initialState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
+
+    private fun initialState(): ChatUiState {
+        val expectedId = authRepository.currentUserId() ?: AppPreferences.lastUserId
+        val cached = expectedId?.let { id ->
+            offlineCache.peekChat(conversationId)?.takeIf { it.userId == id }
+        } ?: return ChatUiState(myId = authRepository.currentUserId())
+        return ChatUiState(
+            loading = false,
+            myId = expectedId,
+            conversation = cached.conversation,
+            members = cached.members,
+            profiles = (cached.profiles + cached.deletedProfiles).associateBy { it.id },
+            allProfiles = cached.profiles,
+            messages = cached.messages.filter { it.deletedAt == null }.sortedBy { it.createdAt },
+            invitations = cached.invitations,
+            responses = cached.responses.groupBy { r -> r.invitationId }
+        )
+    }
     val onlineUsers: StateFlow<Set<String>> = presenceManager.onlineUsers
     private var channelId: String? = null
     private var realtimeChannel: RealtimeChannel? = null
     private var typingSentAt = 0L
     private var typingWasSent = false
+    private val deletedMessageIds = mutableSetOf<String>()
 
     init {
-        load()
-        listenRealtime()
+        viewModelScope.launch {
+            loadCachedChat()
+            var started = false
+            authRepository.sessionStatus.collect { status ->
+                if (status is SessionStatus.Authenticated && !started) {
+                    started = true
+                    listenRealtime()
+                    load()
+                }
+            }
+        }
+    }
+
+    private suspend fun loadCachedChat() {
+        val expectedId = authRepository.currentUserId() ?: AppPreferences.lastUserId ?: return
+        val cached = offlineCache.loadChat(conversationId)?.takeIf { it.userId == expectedId } ?: return
+        val pending = outbox.pendingFor(conversationId)
+        val messages = (cached.messages.filter { it.deletedAt == null && it.id !in deletedMessageIds } + pending)
+            .distinctBy { it.id }
+            .sortedBy { it.createdAt }
+        _state.update { s ->
+            if (!s.loading) {
+                val merged = (s.messages + pending).distinctBy { it.id }.sortedBy { it.createdAt }
+                if (merged == s.messages) s else s.copy(messages = merged)
+            } else s.copy(
+                loading = false,
+                myId = expectedId,
+                conversation = cached.conversation,
+                members = cached.members,
+                profiles = (cached.profiles + cached.deletedProfiles).associateBy { p -> p.id },
+                allProfiles = cached.profiles,
+                messages = messages,
+                invitations = cached.invitations,
+                responses = cached.responses.groupBy { r -> r.invitationId }
+            )
+        }
     }
 
     fun load() {
@@ -105,12 +161,19 @@ class ChatViewModel @Inject constructor(
                 val readAt = memberRows.associate { it.userId to parseTimestamp(it.lastReadAt) }
                 val messages = chatRepository.fetchMessages(conversationId)
                 val pending = outbox.pendingFor(conversationId)
-                val allMessages = (messages.filter { it.deletedAt == null } + pending)
+                val existing = _state.value.messages
+                    .filter { it.deletedAt == null && it.id !in deletedMessageIds && !it.id.startsWith("local-") }
+                val allMessages = mergeMessages(
+                    server = messages.filter { it.deletedAt == null && it.id !in deletedMessageIds },
+                    existing = existing,
+                    pending = pending
+                )
+                val freshInvitations = chatRepository.fetchInvitations(conversationId)
+                val invitations = (freshInvitations + _state.value.invitations)
                     .distinctBy { it.id }
-                    .sortedBy { it.createdAt }
-                val invitations = chatRepository.fetchInvitations(conversationId)
-                val responses = chatRepository.fetchResponses(invitations.map { it.id })
+                val freshResponses = chatRepository.fetchResponses(freshInvitations.map { it.id })
                     .groupBy { it.invitationId }
+                val responses = _state.value.responses + freshResponses
                 _state.update {
                     it.copy(
                         loading = false,
@@ -129,6 +192,7 @@ class ChatViewModel @Inject constructor(
                 offlineCache.saveChat(
                     conversationId,
                     ChatCache(
+                        userId = myId,
                         conversation = conversation,
                         members = members,
                         profiles = allProfiles,
@@ -140,35 +204,12 @@ class ChatViewModel @Inject constructor(
                 )
                 markReadAndBroadcast()
             }.onFailure { e ->
-                val cached = offlineCache.loadChat(conversationId)
-                val pending = outbox.pendingFor(conversationId)
-                if (cached != null) {
-                    val messages = (cached.messages.filter { it.deletedAt == null } + pending)
-                        .distinctBy { it.id }
-                        .sortedBy { it.createdAt }
-                    _state.update {
-                        it.copy(
-                            loading = false,
-                            myId = myId,
-                            conversation = cached.conversation,
-                            members = cached.members,
-                            profiles = (cached.profiles + cached.deletedProfiles).associateBy { p -> p.id },
-                            allProfiles = cached.profiles,
-                            messages = messages,
-                            invitations = cached.invitations,
-                            responses = cached.responses.groupBy { r -> r.invitationId },
-                            error = if (isOfflineError(e)) null else friendlyError(e, "Could not load chat")
-                        )
-                    }
-                } else {
-                    _state.update {
-                        it.copy(
-                            loading = false,
-                            myId = myId,
-                            messages = pending.sortedBy { m -> m.createdAt },
-                            error = friendlyError(e, "Could not load chat")
-                        )
-                    }
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        myId = myId,
+                        error = if (isOfflineError(e)) null else friendlyError(e, "Could not load chat")
+                    )
                 }
             }
         }
@@ -271,6 +312,7 @@ class ChatViewModel @Inject constructor(
     fun deleteMessage(messageId: String) {
         if (messageId.startsWith("local-")) return
         val original = _state.value.messages.firstOrNull { it.id == messageId } ?: return
+        deletedMessageIds += messageId
         _state.update { s ->
             s.copy(messages = s.messages.filterNot { it.id == messageId })
         }
@@ -278,6 +320,7 @@ class ChatViewModel @Inject constructor(
             runCatching { chatRepository.deleteMessage(messageId) }
                 .onSuccess { upsertMessage(it) }
                 .onFailure { e ->
+                    deletedMessageIds -= messageId
                     upsertMessage(original)
                     _state.update { it.copy(error = friendlyError(e, "Could not delete message")) }
                 }
@@ -459,6 +502,7 @@ class ChatViewModel @Inject constructor(
     private fun addMessage(msg: Message) = upsertMessage(msg)
 
     private fun upsertMessage(msg: Message) {
+        if (msg.deletedAt != null) deletedMessageIds += msg.id
         _state.update { s ->
             if (msg.deletedAt != null) {
                 return@update s.copy(messages = s.messages.filterNot { it.id == msg.id })

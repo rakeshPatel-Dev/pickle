@@ -77,6 +77,7 @@ fun PickleApp(
     rootViewModel: RootViewModel = hiltViewModel()
 ) {
     val status by rootViewModel.sessionStatus.collectAsStateWithLifecycle()
+    val startupReady by rootViewModel.startupReady.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -131,15 +132,25 @@ fun PickleApp(
             }
             is SessionStatus.NotAuthenticated -> {
                 runCatching { context.stopService(Intent(context, PickleRealtimeService::class.java)) }
+                rootViewModel.clearCachedSession()
             }
             else -> Unit
         }
     }
 
-    when (status) {
-        is SessionStatus.Initializing -> Splash()
-        is SessionStatus.NotAuthenticated -> AuthScreen()
-        is SessionStatus.Authenticated -> {
+    val optimisticCache = rootViewModel.startupUserId != null &&
+        (status is SessionStatus.Authenticated || status is SessionStatus.Initializing)
+    val showApp = status is SessionStatus.Authenticated ||
+        (status is SessionStatus.Initializing && rootViewModel.startupUserId != null)
+    when {
+        optimisticCache && !startupReady -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+            )
+        }
+        showApp -> {
             val navController = rememberNavController()
             NavHost(navController = navController, startDestination = "home") {
                 composable("home") {
@@ -162,6 +173,7 @@ fun PickleApp(
                 }
             }
         }
+        status is SessionStatus.NotAuthenticated -> AuthScreen()
         else -> Splash()
     }
 

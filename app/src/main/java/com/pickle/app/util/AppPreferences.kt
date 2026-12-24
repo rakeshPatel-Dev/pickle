@@ -11,8 +11,12 @@ object AppPreferences {
     private const val KEY_THEME = "theme_mode"
     private const val KEY_MESSAGES = "notify_messages"
     private const val KEY_PLANS = "notify_plans"
+    private const val KEY_LAST_USER = "last_user_id"
 
     private var prefs: SharedPreferences? = null
+
+    var lastUserId: String? = null
+        private set
 
     private val _themeMode = MutableStateFlow("system")
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
@@ -29,6 +33,17 @@ object AppPreferences {
         _themeMode.value = p.getString(KEY_THEME, "system") ?: "system"
         _notifyMessages.value = p.getBoolean(KEY_MESSAGES, true)
         _notifyPlans.value = p.getBoolean(KEY_PLANS, true)
+        lastUserId = p.getString(KEY_LAST_USER, null)
+    }
+
+    fun setLastUserId(userId: String) {
+        lastUserId = userId
+        prefs?.edit()?.putString(KEY_LAST_USER, userId)?.apply()
+    }
+
+    fun clearLastUserId() {
+        lastUserId = null
+        prefs?.edit()?.remove(KEY_LAST_USER)?.apply()
     }
 
     fun setThemeMode(mode: String) {

@@ -30,6 +30,7 @@ data class OutboxEntity(
 
 @Serializable
 data class HomeCache(
+    val userId: String? = null,
     val profile: Profile?,
     val friends: List<Profile>,
     val summaries: List<ConversationSummary>,
@@ -38,6 +39,7 @@ data class HomeCache(
 
 @Serializable
 data class ChatCache(
+    val userId: String? = null,
     val conversation: Conversation?,
     val members: List<Profile>,
     val profiles: List<Profile>,

@@ -1,5 +1,6 @@
 package com.pickle.app.util
 
+import com.pickle.app.data.Message
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -12,6 +13,10 @@ const val MESSAGE_GROUP_WINDOW_MS = 2 * 60_000L
 const val MESSAGE_EDIT_WINDOW_MS = 2 * 60_000L
 const val TYPING_TIMEOUT_MS = 4_000L
 const val ONLINE_WINDOW_MS = 2 * 60_000L
+
+// Fresh server rows win, existing realtime/cached rows fill gaps, pending locals stay last.
+fun mergeMessages(server: List<Message>, existing: List<Message>, pending: List<Message>): List<Message> =
+    (server + existing + pending).distinctBy { it.id }.sortedBy { it.createdAt }
 
 // Others seen typing within the timeout, most recent first.
 fun activeTypers(typing: Map<String, Long>, nowMillis: Long): List<String> =
