@@ -422,6 +422,7 @@ private fun ChatsTab(
                     size = 46.dp,
                     online = isOnline,
                     color = userColorFor(state.profile?.id ?: "", allUserIds),
+                    avatar = state.profile?.avatar,
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable { onOpenSettings() }
@@ -541,7 +542,8 @@ private fun FriendBubble(
             name = friend.displayName,
             size = 46.dp,
             online = online,
-            color = color
+            color = color,
+            avatar = friend.avatar
         )
         Spacer(Modifier.height(4.dp))
         Text(
@@ -577,7 +579,8 @@ private fun ConversationRow(
             size = 46.dp,
             isGroup = summary.isGroup,
             color = color,
-            online = !summary.isGroup && online
+            online = !summary.isGroup && online,
+            avatar = summary.otherAvatar
         )
         Spacer(Modifier.width(12.dp))
         val unread = summary.unreadCount > 0
@@ -831,7 +834,8 @@ private fun PeopleTab(
                     name = state.profile?.displayName ?: "?",
                     size = 46.dp,
                     online = isOnline,
-                    color = userColorFor(state.profile?.id ?: "", allUserIds)
+                    color = userColorFor(state.profile?.id ?: "", allUserIds),
+                    avatar = state.profile?.avatar
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -884,7 +888,8 @@ private fun PeopleTab(
                         name = friend.displayName,
                         size = 44.dp,
                         online = friend.id in onlineUsers,
-                        color = userColorFor(friend.id, allUserIds)
+                        color = userColorFor(friend.id, allUserIds),
+                        avatar = friend.avatar
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -1012,7 +1017,8 @@ private fun NewChatDialog(
                             name = friend.displayName,
                             size = 36.dp,
                             online = friend.id in onlineUsers,
-                            color = userColorFor(friend.id, allUserIds)
+                            color = userColorFor(friend.id, allUserIds),
+                            avatar = friend.avatar
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(friend.displayName, fontWeight = FontWeight.SemiBold)
@@ -1087,7 +1093,8 @@ private fun NewGroupDialog(
                             name = friend.displayName,
                             size = 34.dp,
                             online = friend.id in onlineUsers,
-                            color = userColorFor(friend.id, allUserIds)
+                            color = userColorFor(friend.id, allUserIds),
+                            avatar = friend.avatar
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(friend.displayName, fontWeight = FontWeight.SemiBold)

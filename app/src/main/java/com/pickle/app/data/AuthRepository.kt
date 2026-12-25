@@ -152,6 +152,14 @@ class AuthRepository @Inject constructor(
             }
             .decodeSingle()
 
+    suspend fun updateAvatar(userId: String, avatar: String?): Profile =
+        supabase.from("profiles")
+            .update({ set("avatar", avatar) }) {
+                filter { eq("id", userId) }
+                select()
+            }
+            .decodeSingle()
+
     suspend fun touchLastActive(userId: String) {
         runCatching {
             supabase.from("profiles").update({

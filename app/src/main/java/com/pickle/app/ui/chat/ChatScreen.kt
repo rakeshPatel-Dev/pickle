@@ -356,6 +356,7 @@ fun ChatScreen(
                         isGroup = isGroup,
                         online = online,
                         avatarColor = other?.let { userColorFor(it.id, allUserIds) },
+                        avatar = other?.avatar,
                         onBack = onBack,
                         onInfo = { showChatInfo = true }
                     )
@@ -615,6 +616,7 @@ private fun ChatHeader(
     isGroup: Boolean,
     online: Boolean,
     avatarColor: Color?,
+    avatar: String?,
     onBack: () -> Unit,
     onInfo: () -> Unit
 ) {
@@ -639,7 +641,8 @@ private fun ChatHeader(
                 size = 36.dp,
                 isGroup = isGroup,
                 online = online && !isGroup,
-                color = avatarColor
+                color = avatarColor,
+                avatar = avatar
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -831,7 +834,8 @@ private fun MessageBubble(
                     name = sender?.displayName ?: "?",
                     size = avatarSize,
                     color = senderBaseColor,
-                    online = senderOnline
+                    online = senderOnline,
+                    avatar = sender?.avatar
                 )
                 Spacer(Modifier.width(6.dp))
             } else if (reserveAvatarSpace) {
@@ -1563,7 +1567,8 @@ private fun ChatInfoScreen(
                 size = 76.dp,
                 isGroup = isGroup,
                 online = !isGroup && other?.id in onlineUsers,
-                color = if (isGroup) null else other?.let { userColorFor(it.id, allUserIds) }
+                color = if (isGroup) null else other?.let { userColorFor(it.id, allUserIds) },
+                avatar = other?.avatar
             )
             Spacer(Modifier.height(10.dp))
             Text(
@@ -1644,7 +1649,8 @@ private fun ChatInfoScreen(
                             name = member.displayName,
                             size = 36.dp,
                             online = member.id in onlineUsers,
-                            color = userColorFor(member.id, allUserIds)
+                            color = userColorFor(member.id, allUserIds),
+                            avatar = member.avatar
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -1691,7 +1697,8 @@ private fun ChatInfoScreen(
                                 name = profile.displayName,
                                 size = 36.dp,
                                 online = profile.id in onlineUsers,
-                                color = userColorFor(profile.id, allUserIds)
+                                color = userColorFor(profile.id, allUserIds),
+                                avatar = profile.avatar
                             )
                             Spacer(Modifier.width(12.dp))
                             Text(

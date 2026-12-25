@@ -17,6 +17,7 @@ data class Profile(
     val id: String,
     val username: String,
     @SerialName("display_name") val displayName: String,
+    val avatar: String? = null,
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("last_active_at") val lastActiveAt: String = "",
     val isDeleted: Boolean = false

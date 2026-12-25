@@ -48,6 +48,7 @@ data class ConversationSummary(
     val isGroup: Boolean,
     val unreadCount: Int = 0,
     val otherUserId: String? = null,
+    val otherAvatar: String? = null,
     val muted: Boolean = false
 )
 
@@ -197,6 +198,7 @@ class HomeViewModel @Inject constructor(
                         isGroup = conv.type == "group",
                         unreadCount = unreadCount,
                         otherUserId = other?.id,
+                        otherAvatar = other?.avatar,
                         muted = myMembership?.muted == true
                     )
                 }.sortedByDescending { it.lastTimestamp }

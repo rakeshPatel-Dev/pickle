@@ -140,6 +140,21 @@ fun OfflineBanner(
     }
 }
 
+val AVATAR_KEYS = listOf("pickle", "cat", "panda", "robot", "duck", "owl", "frog", "penguin")
+
+fun avatarDrawableFor(key: String?): Int? = when (key) {
+    "pickle" -> R.drawable.avatar_pickle
+    "cat" -> R.drawable.avatar_cat
+    "panda" -> R.drawable.avatar_panda
+    "robot" -> R.drawable.avatar_robot
+    "duck" -> R.drawable.avatar_duck
+    "owl" -> R.drawable.avatar_owl
+    "frog" -> R.drawable.avatar_frog
+    "penguin" -> R.drawable.avatar_penguin
+    "mailbot" -> R.drawable.mailbot_avatar
+    else -> null
+}
+
 @Composable
 fun PickleAvatar(
     name: String,
@@ -148,10 +163,12 @@ fun PickleAvatar(
     icon: ImageVector? = null,
     isGroup: Boolean = false,
     online: Boolean = false,
-    color: Color? = null
+    color: Color? = null,
+    avatar: String? = null
 ) {
     val resolvedColor = color ?: avatarColorFor(name)
     val shape = if (isGroup) RoundedCornerShape(size * 0.34f) else CircleShape
+    val avatarRes = if (isGroup) null else avatarDrawableFor(avatar)
     Box(modifier = modifier.size(size)) {
         Box(
             modifier = Modifier
@@ -159,11 +176,10 @@ fun PickleAvatar(
                 .background(color = resolvedColor, shape = shape),
             contentAlignment = Alignment.Center
         ) {
-            val isMailBot = name.trim().equals("Mail Bot", ignoreCase = true)
             val glyph = icon ?: if (isGroup) Icons.Filled.Groups else null
-            if (isMailBot) {
+            if (avatarRes != null) {
                 Image(
-                    painter = painterResource(R.drawable.mailbot_avatar),
+                    painter = painterResource(avatarRes),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
