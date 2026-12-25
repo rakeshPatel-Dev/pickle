@@ -2,7 +2,9 @@ package com.pickle.app.ui.profile
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -42,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.pickle.app.BuildConfig
 import com.pickle.app.R
+import com.pickle.app.ui.components.AVATAR_KEYS
 import com.pickle.app.ui.components.OfflineBanner
 import com.pickle.app.ui.components.PickleAvatar
 import com.pickle.app.ui.components.PickleButton
@@ -70,6 +74,7 @@ fun ProfileScreen(
     val notifyMessages by AppPreferences.notifyMessages.collectAsState()
     val notifyPlans by AppPreferences.notifyPlans.collectAsState()
     var name by remember(state.profile?.id) { mutableStateOf(state.profile?.displayName ?: "") }
+    var showAvatarPicker by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.profile?.displayName) {
@@ -113,7 +118,11 @@ fun ProfileScreen(
                 name = state.profile?.displayName ?: "?",
                 size = 76.dp,
                 online = isOnline,
-                color = userColorFor(state.profile?.id ?: "", allUserIds)
+                color = userColorFor(state.profile?.id ?: "", allUserIds),
+                avatar = state.profile?.avatar,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { showAvatarPicker = true }
             )
             Spacer(Modifier.height(10.dp))
             Text(
@@ -126,6 +135,17 @@ fun ProfileScreen(
                 text = "@${state.profile?.username ?: ""}",
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Tap avatar to change",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { showAvatarPicker = true }
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
 
@@ -348,6 +368,58 @@ fun ProfileScreen(
             icon = Icons.AutoMirrored.Filled.Logout,
             onClick = { showLogoutConfirm = true }
         )
+    }
+
+    if (showAvatarPicker) {
+        val allUserIds = (state.allProfiles.map { it.id } + listOfNotNull(state.profile?.id)).distinct()
+        PickleDialog(
+            onDismiss = { showAvatarPicker = false },
+            title = "Choose avatar",
+            dismissText = "Cancel"
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                (listOf<String?>(null) + AVATAR_KEYS).chunked(3).forEach { rowKeys ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        rowKeys.forEach { key ->
+                            val selected = state.profile?.avatar == key
+                            Box(
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .then(
+                                        if (selected) Modifier.border(
+                                            2.dp,
+                                            MaterialTheme.colorScheme.primary,
+                                            RoundedCornerShape(20.dp)
+                                        ) else Modifier
+                                    )
+                                    .clickable {
+                                        showAvatarPicker = false
+                                        viewModel.updateAvatar(key)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                PickleAvatar(
+                                    name = state.profile?.displayName ?: "?",
+                                    size = 52.dp,
+                                    color = userColorFor(state.profile?.id ?: "", allUserIds),
+                                    avatar = key
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = "Pick an illustrated avatar, or keep your initials.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 
     if (showLogoutConfirm) {

@@ -75,6 +75,27 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    fun updateAvatar(avatar: String?) {
+        val myId = authRepository.currentUserId() ?: return
+        val previous = _state.value.profile
+        _state.update { it.copy(profile = it.profile?.copy(avatar = avatar), saving = true, error = null, savedMessage = null) }
+        viewModelScope.launch {
+            runCatching { authRepository.updateAvatar(myId, avatar) }
+                .onSuccess { p ->
+                    _state.update { it.copy(saving = false, profile = p, savedMessage = "Avatar updated!") }
+                }
+                .onFailure { e ->
+                    _state.update {
+                        it.copy(
+                            saving = false,
+                            profile = previous,
+                            error = friendlyError(e, "Could not update avatar")
+                        )
+                    }
+                }
+        }
+    }
+
     fun logout() {
         viewModelScope.launch {
             authRepository.logout()
