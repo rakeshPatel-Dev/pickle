@@ -20,7 +20,7 @@ Pickle is a private Android app for up to 5 friends to coordinate meals (breakfa
 | Expiry | Default 15 minutes; the sender can close their own invitation early via `close_invitation` RPC (sets `expires_at = now()`). Enforced **server-side** by a Postgres trigger (`INVITATION_EXPIRED`) plus RLS checks; UI just disables buttons. |
 | Notifications | Foreground realtime service listens to Supabase and posts notifications for messages, new invitations and responses to your invitations. Tapping a notification opens that chat. FCM data messages are handled by `PickleFirebaseService`; the `send-push` Edge Function sends them through the Firebase v1 API. Per-conversation mute suppresses both local notifications and server push for that chat. |
 | Offline | Room snapshot cache (`OfflineCache`) shows the last loaded Home/chat immediately; `OutboxManager` queues failed sends and flushes on reload/reconnect. |
-| Profile | Edit display name, change password, theme (system/light/dark), global message/meal notification toggles, invite code, version display, logout. |
+| Profile | Edit display name, pick an illustrated avatar (or keep initials + colour), change password, theme (system/light/dark), global message/meal notification toggles, invite code, version display, logout. |
 | Extras | `AppUpdater` checks GitHub releases on resume; `gmail-bot` Edge Function DMs connected users a digest from their Gmail accounts. |
 
 ---
@@ -65,7 +65,7 @@ docs/
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `profiles` | User profile linked 1:1 to `auth.users` (auto-created by trigger) | `id`, `username` unique, `display_name`, `last_active_at` |
+| `profiles` | User profile linked 1:1 to `auth.users` (auto-created by trigger) | `id`, `username` unique, `display_name`, `avatar`, `last_active_at` |
 | `deleted_users` | Preserves display identity after account deletion so old messages keep sender names | `user_id`, `username`, `display_name`, `deleted_at` |
 | `conversations` | Direct or group chat | `type` (`direct`/`group`), `name`, `direct_key` unique |
 | `conversation_members` | Membership join table + per-user chat state | PK `(conversation_id, user_id)`, `last_read_at`, `hidden_at`, `muted` |
@@ -136,7 +136,7 @@ Trade-off: the foreground service shows an ongoing low-priority notification ("P
 ## 6. UI / design
 
 - Cream background, pickle-green gradients, deep amber/tomato/indigo meal cards with white text for strong contrast, rounded 24–28dp cards and pill buttons. Avatars use a dark, colour-safe palette with white initials.
-- Avatars are generated locally from the name (colour hash + initial); no profile pictures in v1.
+- Avatars are bundled DiceBear `adventurer-neutral` unisex face illustrations (`res/drawable-nodpi/avatar_*.webp`), chosen from Settings and stored in `profiles.avatar`; null falls back to colour hash + initial. Mail Bot uses the bundled `mailbot_avatar.png` via the `mailbot` avatar key.
 - Meal invitations use Material icons, countdown text and big tap targets for one-handed use while walking to the mess.
 - Dialogs all share `PickleDialog`: icon + title header, body content, then a separated action row (Cancel / primary action). Used for new group, group details, message options, edit and delete.
 - Playful motion: logo sway on Auth, logo pulse on splash, list items animate in/out, selected meal response chips spring-bounce. `rememberReducedMotion()` reads `Settings.Global.ANIMATOR_DURATION_SCALE`; when 0 (Android "Remove animations") all custom animations are disabled/snapped.
@@ -146,7 +146,7 @@ Trade-off: the foreground service shows an ongoing low-priority notification ("P
 
 ## 7. Deliberately deferred (trimmed v1)
 
-No profile pictures / avatar customization (initials + colour hash, plus a bundled Mail Bot avatar), message reactions, media/voice/video/calls, owner-only group permissions (any member manages), per-device delivery receipts, message search, or pinned chats. Offline cache/outbox, unread badges, typing indicators, presence, replies, read receipts, per-conversation mute and themes are implemented. `docs/FEATURES.MD` keeps the full product vision; these can be layered on without changing the schema significantly.
+No uploaded profile photos (preset illustrated avatars only; fallback is initials + colour hash), message reactions, media/voice/video/calls, owner-only group permissions (any member manages), per-device delivery receipts, message search, or pinned chats. Offline cache/outbox, unread badges, typing indicators, presence, replies, read receipts, per-conversation mute and themes are implemented. `docs/FEATURES.MD` keeps the full product vision; these can be layered on without changing the schema significantly.
 
 ---
 
